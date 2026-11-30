@@ -462,6 +462,55 @@ html.android app-agent-page .action {
 	padding-right: 1rem !important;
 }
 
+/* Engine strength, under the engine (agent-page, tools/patches.mjs). */
+html.android app-agent-page .strength {
+	margin-top: 1rem;
+	padding-top: 0.9rem;
+	border-top: 1px solid var(--bg-border);
+}
+
+html.android app-agent-page .strength-title {
+	margin: 0 0 0.55rem;
+	color: var(--text-strong);
+	font-size: 0.92rem;
+	font-weight: 600;
+}
+
+html.android app-agent-page .segments {
+	display: flex;
+	border: 1px solid var(--bg-border);
+	border-radius: 8px;
+	overflow: hidden;
+}
+
+html.android app-agent-page .segments button {
+	flex: 1 1 0;
+	min-height: 44px;
+	border: none;
+	background: transparent;
+	color: var(--text-muted);
+	font-family: inherit;
+	font-size: 0.9rem;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+html.android app-agent-page .segments button + button {
+	border-left: 1px solid var(--bg-border);
+}
+
+html.android app-agent-page .segments button.on {
+	background: var(--accent-blue);
+	color: #fff;
+}
+
+html.android app-agent-page .strength-detail {
+	margin: 0.6rem 0 0;
+	color: var(--text-muted);
+	font-size: 0.85rem;
+	line-height: 1.45;
+}
+
 /* On a phone the tabs don't fit the width: the sections stand one under another, each under its title
    (agent-page, tools/patches.mjs), and a database's buttons go under its name, so its state has the
    whole width. */
@@ -499,8 +548,15 @@ html.android app-agent-page .action {
 }
 
 /* Settings */
-html.android .settings-page :is(.segment, .link-btn, .mini-btn, .danger-link, .ghost-btn, .primary-btn) {
+html.android .settings-page :is(.segment, .link-btn, .ghost-btn, .primary-btn) {
 	min-height: 44px !important;
+}
+
+/* The account's links to premoved.com (Change, Sessions and account deletion): the text in the middle of
+   the taller touch target, as in a button. */
+html.android .settings-page a.link-btn {
+	display: inline-flex;
+	align-items: center;
 }
 
 /* Sign in, Register, password pages */

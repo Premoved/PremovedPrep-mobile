@@ -1,9 +1,10 @@
 name: Engines
 
-# Builds Stockfish and Lc0 for Android with 16 KB page alignment, so the same binaries run on devices with
-# 4 KB and with 16 KB memory pages (Google Play asks for the latter). Started by hand; the binaries go to a
-# release of their own (a pre-release, so the app's latest release stays the app), where
-# tools/fetch-engine.mjs takes them from.
+# Builds Stockfish for Android with 16 KB page alignment, so the same binary runs on devices with 4 KB and
+# with 16 KB memory pages (Google Play asks for the latter). One universal build: the ARMv8 and the ARMv8
+# Dot Product code with one copy of the network, picking its instruction set itself. Started by hand; the
+# binary goes to a release of its own (a pre-release, so the app's latest release stays the app), where
+# tools/fetch-engine.mjs takes it from.
 on:
   workflow_dispatch:
 
@@ -12,7 +13,6 @@ permissions:
 
 env:
   STOCKFISH_TAG: sf_19
-  LC0_TAG: v0.32.1
 
 jobs:
   build:
@@ -28,91 +28,31 @@ jobs:
           ref: ${{ env.STOCKFISH_TAG }}
           path: stockfish
 
-      - uses: actions/checkout@v5
-        with:
-          repository: LeelaChessZero/lc0
-          ref: ${{ env.LC0_TAG }}
-          path: lc0
-          submodules: recursive
-
       - name: Tools
         run: |
-          pip install meson ninja
           echo "NDK_BIN=$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin" >> "$GITHUB_ENV"
           mkdir -p engines
 
-      # The two ARMv8 builds the app chooses between (the Dot Product one on a CPU that has it).
       - name: Stockfish
         run: |
           export PATH="$NDK_BIN:$PATH"
           cd stockfish/src
-          for build in armv8: armv8-dotprod:_dotprod; do
-            arch="${build%%:*}"
-            suffix="${build#*:}"
-            make clean
-            make -j"$(nproc)" build ARCH="$arch" COMP=ndk EXTRALDFLAGS='-Wl,-z,max-page-size=16384'
-            llvm-strip stockfish
-            cp stockfish "$GITHUB_WORKSPACE/engines/libstockfish$suffix.so"
-          done
-
-      # Built as the official Android build (network embedded), with the same network: the one appended to
-      # the official binary, taken from the release's APK.
-      - name: Lc0
-        run: |
-          cat > android-arm64.txt <<CROSS
-          [binaries]
-          c = '$NDK_BIN/aarch64-linux-android24-clang'
-          cpp = '$NDK_BIN/aarch64-linux-android24-clang++'
-          ar = '$NDK_BIN/llvm-ar'
-          strip = '$NDK_BIN/llvm-strip'
-
-          [host_machine]
-          system = 'android'
-          cpu_family = 'aarch64'
-          cpu = 'aarch64'
-          endian = 'little'
-          CROSS
-          cd lc0
-          # The CPU backend with Eigen (always part of its BLAS block), every other backend off; each option
-          # only if this version of Lc0 has it.
-          options_file=meson_options.txt
-          [ -f meson.options ] && options_file=meson.options
-          cat "$options_file"
-          # Booleans get the value below; a combo is set to its "off" choice, a feature to "disabled".
-          mapfile -t opts < <(python3 - "$options_file" <<'PY'
-          import re, sys
-          wanted = {'gtest': 'false', 'embed': 'true', 'openblas': 'false', 'mkl': 'false', 'dnnl': 'false',
-                    'accelerate': 'false', 'opencl': 'false', 'cudnn': 'false', 'plain_cuda': 'false',
-                    'cutlass': 'false', 'dx': 'false', 'onnx': 'false', 'onednn': 'false', 'xla': 'false',
-                    'sycl': 'false', 'metal': 'false', 'tensorflow': 'false', 'ispc': 'false', 'neon': 'false',
-                    'hip': 'false', 'corex': 'false'}
-          text = open(sys.argv[1]).read()
-          for name, kind, rest in re.findall(r"option\(\s*'([^']+)'\s*,\s*type\s*:\s*'(\w+)'(.*?)\)\s*(?=option\(|$)", text, re.S):
-              if name not in wanted:
-                  continue
-              if kind == 'boolean':
-                  print(f'-D{name}={wanted[name]}')
-              elif kind == 'combo' and "'off'" in rest:
-                  print(f'-D{name}=off')
-              elif kind == 'feature':
-                  print(f'-D{name}=disabled')
-          PY
-          )
-          echo "Options: ${opts[*]}"
-          meson setup build --cross-file ../android-arm64.txt --buildtype release -Ddefault_library=static "${opts[@]}" \
-            -Dcpp_link_args="['-static-libstdc++','-Wl,-z,max-page-size=16384']" \
-            -Dc_link_args="['-Wl,-z,max-page-size=16384']"
-          ninja -C build lc0
-          "$NDK_BIN/llvm-strip" build/lc0
-          cd ..
-          gh release download "$LC0_TAG" --repo LeelaChessZero/lc0 --pattern 'lc0-*-android.apk' --dir official
-          unzip -o -q official/*.apk lib/arm64-v8a/liblc0.so -d official
-          python3 tools/engine-network.py official/lib/arm64-v8a/liblc0.so lc0/build/lc0 engines/liblc0.so
-        env:
-          GH_TOKEN: ${{ github.token }}
+          make net
+          make -j"$(nproc)" build ARCH=arm64-universal COMP=ndk EXTRALDFLAGS='-Wl,-z,max-page-size=16384'
+          llvm-strip stockfish
+          # The network once: the binary is the network and a few MB of code, not twice the network.
+          net=$(grep -oE 'nn-[0-9a-f]+\.nnue' evaluate.h | head -1)
+          size=$(stat -c %s stockfish)
+          network=$(stat -c %s "$net")
+          echo "stockfish: $size bytes, $net: $network bytes"
+          if [ "$size" -gt $((network + 30000000)) ]; then
+            echo "the network is in the binary more than once"
+            exit 1
+          fi
+          cp stockfish "$GITHUB_WORKSPACE/engines/libstockfish.so"
 
       - name: 16 KB alignment
-        run: python3 tools/engine-network.py --check engines/*.so
+        run: python3 tools/check-pages.py engines/libstockfish.so
 
       - uses: actions/upload-artifact@v4
         with:
@@ -134,11 +74,11 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="engines-${STOCKFISH_TAG}-lc0-${LC0_TAG}"
+          tag="stockfish-${STOCKFISH_TAG}"
           cd engines
           sha256sum *.so > SHA256SUMS.txt
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
             || gh release create "$tag" --repo "$GITHUB_REPOSITORY" --prerelease --latest=false \
-                 --title "Engines: Stockfish ${STOCKFISH_TAG#sf_}, Lc0 ${LC0_TAG}" \
-                 --notes "Stockfish ${STOCKFISH_TAG} and Lc0 ${LC0_TAG}, built from their tagged sources for Android (arm64) with 16 KB page alignment by .github/workflows/engines.yml. Lc0 carries the same network as its official Android build. GPL-3.0-or-later."
+                 --title "Engine: Stockfish ${STOCKFISH_TAG#sf_}" \
+                 --notes "Stockfish ${STOCKFISH_TAG}, built from its tagged source for Android (arm64, universal: ARMv8 and ARMv8 with Dot Product, one network) with 16 KB page alignment by .github/workflows/engines.yml. GPL-3.0-or-later."
           gh release upload "$tag" *.so SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"

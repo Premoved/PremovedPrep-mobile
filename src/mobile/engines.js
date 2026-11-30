@@ -1,22 +1,22 @@
 // Android counterpart of PremovedPrep-App/shell/local/engine.js: the same cards, sessions and command
 // allow-list. The processes are started by the plugin (native/android), from the binaries shipped in the
-// APK (Stockfish, Lc0); on Android an engine picked by the user cannot be run, so there are only these.
+// APK (Stockfish); on Android an engine picked by the user cannot be run, so there is only this one.
 
 import { MOBILE_VERSION } from './version';
 
-// Lc0 reads its network at the start: on a slow tablet that takes a while.
+// Stockfish reads its network at the start: on a slow tablet that takes a while.
 const PROBE_TIMEOUT_MS = 20_000;
 
 // A closed engine is kept running, idle, so the next start on the Analysis Board answers at once: starting
-// one means reading its whole binary (Stockfish carries its networks, about 100 MB), which takes seconds on
-// a tablet. One per engine; while idle it keeps the smallest hash.
+// one means reading its network, which takes seconds on a tablet. One per engine; while idle it keeps the
+// smallest hash.
 const PARKED_HASH_MB = 16;
 const PARK_READY_MS = 3_000;
 // After the app has started, the first engine is started in the background, once the page has settled.
 const WARM_AFTER_MS = 4_000;
 
 // Shown until the engine has answered uci with its own name.
-const NAMES = { stockfish: 'Stockfish', lc0: 'Lc0' };
+const NAMES = { stockfish: 'Stockfish' };
 
 const OPTION = /^option name (.+?) type (\w+)(?: .*?)?(?: max (-?\d+))?\s*$/;
 

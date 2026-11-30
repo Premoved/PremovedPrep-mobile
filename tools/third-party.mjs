@@ -1,6 +1,6 @@
 // The third-party notices of the mobile app, served at /licenses/ (the Third-party page reads
 // /licenses/THIRD-PARTY.md): this repository's own THIRD-PARTY.md, with this project's LICENSE and the
-// GPL-3.0 text that covers Stockfish and Lc0 beside it.
+// GPL-3.0 text that covers Stockfish beside it.
 //
 // prepare.mjs writes them into .build/public/licenses/ (the build copies them into www/licenses/);
 // tools/licenses.mjs adds 3rdpartylicenses.txt after `ng build`.

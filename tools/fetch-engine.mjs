@@ -1,21 +1,17 @@
 #!/usr/bin/env node
-// Puts the engines for Android where the plugin looks for them: the plugin's jniLibs, so Android
-// installs them in nativeLibraryDir, the one place an app may run a binary from.
+// Puts Stockfish for Android where the plugin looks for it: the plugin's jniLibs, so Android installs it
+// in nativeLibraryDir, the one place an app may run a binary from. The release is the desktop's: its tag
+// is read from PremovedPrep-App/tools/fetch-engine.mjs.
 //
-//   libstockfish.so, libstockfish_dotprod.so   Stockfish (ARMv8, ARMv8 with Dot Product). The release
-//                                              is the desktop's: its tag is read from
-//                                              PremovedPrep-App/tools/fetch-engine.mjs.
-//   liblc0.so                                  Leela Chess Zero, taken from the Android APK of its
-//                                              official release, which carries the network inside the
-//                                              binary.
+// Either way one file, libstockfish.so: a universal build (ARMv8 and ARMv8 with Dot Product, one copy of the
+// network), which picks its instruction set itself.
 //
-// First choice: the same engines built with 16 KB page alignment, which run on devices with 4 KB and with
-// 16 KB pages (.github/workflows/engines.yml publishes them in this repository's release
-// engines-<Stockfish tag>-lc0-<Lc0 tag>). Until that release exists, the official builds above, which
-// run only on 4 KB devices; PREMOVEDPREP_ENGINES_FROM=official takes those in any case.
+// First choice: this repository's build, with 16 KB page alignment, which runs on devices with 4 KB and
+// with 16 KB pages (.github/workflows/engines.yml publishes it in the release stockfish-<tag>). Until that
+// release exists, the official build, which runs only on 4 KB devices; PREMOVEDPREP_ENGINES_FROM=official
+// takes that in any case.
 //
-// The binaries are GPL-3.0 and stay out of the repository, as on the desktop.
-// PREMOVEDPREP_ENGINES=stockfish fetches Stockfish alone.
+// The binary is GPL-3.0 and stays out of the repository, as on the desktop.
 
 import { execFileSync } from 'node:child_process';
 import { createWriteStream, existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -32,11 +28,8 @@ const DESKTOP = process.env.PREMOVEDPREP_DESKTOP
 		? path.join(ROOT, 'desktop')
 		: path.resolve(ROOT, '../PremovedPrep-App');
 const STOCKFISH = 'official-stockfish/Stockfish';
-const LC0 = 'LeelaChessZero/lc0';
-const LC0_TAG = 'v0.32.1';
 const OWN = 'Premoved/PremovedPrep-mobile';
 const INTO = path.join(ROOT, 'native', 'android', 'src', 'main', 'jniLibs', 'arm64-v8a');
-const WANTED = (process.env.PREMOVEDPREP_ENGINES ?? 'stockfish,lc0').split(',').map((name) => name.trim());
 
 function desktopTag() {
 	const script = path.join(DESKTOP, 'tools', 'fetch-engine.mjs');
@@ -55,31 +48,25 @@ await mkdir(INTO, { recursive: true });
 
 if (!(await ownBuilds())) {
 	await stockfish();
-	if (WANTED.includes('lc0')) {
-		await lc0();
-	}
 }
 checkPages();
 
-// The 16 KB builds of this repository's Engines workflow, if they are published for these versions.
+// The 16 KB build of this repository's Engines workflow, if it is published for this version.
 async function ownBuilds() {
 	if (process.env.PREMOVEDPREP_ENGINES_FROM === 'official') {
 		return false;
 	}
-	const tag = `engines-${desktopTag()}-lc0-${LC0_TAG}`;
+	const tag = `stockfish-${desktopTag()}`;
 	const release = await pick(OWN, tag, true);
 	const assets = release?.assets ?? [];
-	const wanted = ['libstockfish.so', 'libstockfish_dotprod.so', ...(WANTED.includes('lc0') ? ['liblc0.so'] : [])];
-	const found = wanted.map((name) => assets.find((asset) => asset.name === name));
-	if (!release || found.some((asset) => !asset)) {
-		console.warn(`No 16 KB engine builds yet (release ${tag} of ${OWN}): taking the official builds.`);
+	const asset = assets.find((entry) => entry.name === 'libstockfish.so');
+	if (!asset) {
+		console.warn(`No 16 KB build yet (release ${tag} of ${OWN}): taking the official build.`);
 		return false;
 	}
-	for (const asset of found) {
-		console.log(`Downloading ${asset.name} (${tag})...`);
-		await download(asset.browser_download_url, path.join(INTO, asset.name));
-		console.log(`  -> ${path.relative(ROOT, path.join(INTO, asset.name))}`);
-	}
+	console.log(`Downloading ${asset.name} (${tag})...`);
+	await download(asset.browser_download_url, path.join(INTO, asset.name));
+	console.log(`  -> ${path.relative(ROOT, path.join(INTO, asset.name))}`);
 	return true;
 }
 
@@ -143,28 +130,6 @@ async function stockfish() {
 			await place(binary, as);
 		});
 	}
-}
-
-// The APK is a zip; the engine inside is an ordinary Android executable named like a library.
-async function lc0() {
-	const release = await pick(LC0, LC0_TAG);
-	const asset = (release.assets ?? []).find((entry) => /^lc0-.*-android\.apk$/i.test(entry.name));
-	if (!asset) {
-		fail(`Lc0 ${release.tag_name} has no Android APK. Assets: ${(release.assets ?? []).map((a) => a.name).join(', ')}`);
-	}
-	await inWorkFolder(async (work) => {
-		const apk = path.join(work, asset.name);
-		console.log(`Downloading ${asset.name}...`);
-		await download(asset.browser_download_url, apk);
-		const member = 'lib/arm64-v8a/liblc0.so';
-		try {
-			// Windows' tar (bsdtar) reads zip files; elsewhere unzip does.
-			execFileSync('tar', ['-xf', apk, '-C', work, member], { stdio: 'inherit' });
-		} catch {
-			execFileSync('unzip', ['-o', '-q', apk, member, '-d', work], { stdio: 'inherit' });
-		}
-		await place(path.join(work, ...member.split('/')), 'liblc0.so');
-	});
 }
 
 async function place(binary, as) {

@@ -26,7 +26,7 @@ export const PATCHES = [
 	},
 	{
 		file: "src/app/features/agent/agent-page.component.html",
-		why: "Android: the engines ship with the app (Stockfish, Lc0); none can be added, and with one page open there are no background tabs.",
+		why: "Android: the engine ships with the app (Stockfish); none can be added, and with one page open there are no background tabs.",
 		find: "\t\t\t\t<div class=\"row-actions\">\n\t\t\t\t\t<button type=\"button\" class=\"action\" [disabled]=\"busy() !== null\" (click)=\"addEngine()\">Add an engine</button>\n\n\t\t\t\t\t<label class=\"option\">\n\t\t\t\t\t\t<input type=\"checkbox\" [checked]=\"concurrent()\" (change)=\"onConcurrent($event)\" />\n\t\t\t\t\t\tKeep engines running in background tabs\n\t\t\t\t\t</label>\n\t\t\t\t</div>\n",
 		replace: "",
 	},
@@ -68,9 +68,9 @@ export const PATCHES = [
 	},
 	{
 		file: "src/app/features/home/home.component.html",
-		why: "Android: two engines ship with the app and none can be added.",
+		why: "Android: Stockfish ships with the app and no engine can be added.",
 		find: "The application ships with <strong>Stockfish 19</strong>, running natively on your computer. You can add\n\t\t\t\t\t\t\tyour own UCI engines from Local Resources.",
-		replace: "The application ships with <strong>Stockfish 19</strong> and <strong>Leela Chess Zero</strong>, running\n\t\t\t\t\t\t\tnatively on your device. You can choose the default one from Local Resources.",
+		replace: "The application ships with <strong>Stockfish 19</strong>, running natively on your device.",
 	},
 	{
 		file: "src/app/features/search/opponent-search/opponent-search.component.html",
@@ -341,5 +341,35 @@ export const PATCHES = [
 		why: "Mobile: the board's draft is taken back after the board has started: ChessBoardComponent.ngOnInit empties the tree, and on Android it ran after the restore, so the unsaved analysis was taken back and at once thrown away.",
 		find: "\t\t\tthis.draftRestored = true;\n\t\t\tuntracked(() => this.restoreDraft(board, null));",
 		replace: "\t\t\tthis.draftRestored = true;\n\t\t\tsetTimeout(() => this.restoreDraft(board, null));",
+	},
+	{
+		file: "src/app/core/engine/engine-profile.store.ts",
+		why: "Mobile: a board's engine starts on Battery saver (2 threads, 64 MB, 30 seconds); Full strength is chosen on the Engines tab.",
+		find: "const DEFAULT_PROFILE: EngineProfile = 'full';",
+		replace: "const DEFAULT_PROFILE: EngineProfile = 'saver';",
+	},
+	{
+		file: "src/app/features/agent/agent-page.component.ts",
+		why: "Mobile: Engine strength on the Engines tab.",
+		find: "import { EngineLoadStore } from '../../core/engine/engine-load.store';\n",
+		replace: "import { EngineLoadStore } from '../../core/engine/engine-load.store';\nimport { EngineProfileStore } from '../../core/engine/engine-profile.store';\n",
+	},
+	{
+		file: "src/app/features/agent/agent-page.component.ts",
+		why: "Mobile: see Engine strength.",
+		find: "\tprivate readonly confirm = inject(ConfirmService);\n",
+		replace: "\tprivate readonly confirm = inject(ConfirmService);\n\treadonly engineProfile = inject(EngineProfileStore);\n",
+	},
+	{
+		file: "src/app/features/agent/agent-page.component.html",
+		why: "Mobile: Engine strength under the engine: Battery saver or Full strength, with what each gives on this device. Only where a board starts: its engine settings still change them.",
+		find: "\t\t\t\t\t</ul>\n\t\t\t\t}\n\n\t\t\t\t@if (failureIn('engines'); as message) {",
+		replace: "\t\t\t\t\t</ul>\n\t\t\t\t}\n\n\t\t\t\t<div class=\"strength\">\n\t\t\t\t\t<p class=\"strength-title\">Engine strength</p>\n\t\t\t\t\t<div class=\"segments\" role=\"radiogroup\" aria-label=\"Engine strength\">\n\t\t\t\t\t\t<button\n\t\t\t\t\t\t\ttype=\"button\"\n\t\t\t\t\t\t\trole=\"radio\"\n\t\t\t\t\t\t\t[class.on]=\"engineProfile.profile() === 'saver'\"\n\t\t\t\t\t\t\t[attr.aria-checked]=\"engineProfile.profile() === 'saver'\"\n\t\t\t\t\t\t\t(click)=\"engineProfile.set('saver')\"\n\t\t\t\t\t\t>\n\t\t\t\t\t\t\tBattery saver\n\t\t\t\t\t\t</button>\n\t\t\t\t\t\t<button\n\t\t\t\t\t\t\ttype=\"button\"\n\t\t\t\t\t\t\trole=\"radio\"\n\t\t\t\t\t\t\t[class.on]=\"engineProfile.profile() === 'full'\"\n\t\t\t\t\t\t\t[attr.aria-checked]=\"engineProfile.profile() === 'full'\"\n\t\t\t\t\t\t\t(click)=\"engineProfile.set('full')\"\n\t\t\t\t\t\t>\n\t\t\t\t\t\t\tFull strength\n\t\t\t\t\t\t</button>\n\t\t\t\t\t</div>\n\t\t\t\t\t@let values = engineProfile.values();\n\t\t\t\t\t<p class=\"strength-detail\">\n\t\t\t\t\t\t{{ values.threads }} {{ values.threads === 1 ? 'thread' : 'threads' }} &middot;\n\t\t\t\t\t\t{{ values.hashMb >= 1024 ? values.hashMb / 1024 + ' GB' : values.hashMb + ' MB' }} &middot;\n\t\t\t\t\t\t@if (engineProfile.stopsAfter(); as seconds) {\n\t\t\t\t\t\t\tstops after {{ seconds }} seconds.\n\t\t\t\t\t\t} @else {\n\t\t\t\t\t\t\truns until you stop it.\n\t\t\t\t\t\t}\n\t\t\t\t\t</p>\n\t\t\t\t</div>\n\n\t\t\t\t@if (failureIn('engines'); as message) {",
+	},
+	{
+		file: "src/app/features/agent/agent-page.component.html",
+		why: "Mobile: one engine ships with the app, so there is no default to choose.",
+		find: "\t\t\t\t\t\t\t\t<button\n\t\t\t\t\t\t\t\t\ttype=\"button\"\n\t\t\t\t\t\t\t\t\tclass=\"action\"\n\t\t\t\t\t\t\t\t\t[class.current]=\"isDefault(engine)\"\n\t\t\t\t\t\t\t\t\t[disabled]=\"isDefault(engine)\"\n\t\t\t\t\t\t\t\t\t(click)=\"setDefault(engine)\"\n\t\t\t\t\t\t\t\t>\n\t\t\t\t\t\t\t\t\t{{ isDefault(engine) ? 'Default' : 'Set as default' }}\n\t\t\t\t\t\t\t\t</button>\n",
+		replace: "",
 	},
 ];

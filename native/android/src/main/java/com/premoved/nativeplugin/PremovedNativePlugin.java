@@ -50,8 +50,11 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.LinkedHashMap;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -78,6 +81,21 @@ public class PremovedNativePlugin extends Plugin {
 
     // As on the desktop: only a web address or mailto is handed to the system.
     private static final Pattern HANDS_OVER = Pattern.compile("^(https?://|mailto:).*", Pattern.CASE_INSENSITIVE);
+
+    // engines.js allow-lists what it sends; repeated here, at the bridge, because the page is what a check
+    // must hold against: setoption's Debug Log File/EvalFile/SyzygyPath can read or write files.
+    private static final Set<String> SEND_SIMPLE =
+            new HashSet<>(Arrays.asList("uci", "isready", "ucinewgame", "stop", "quit", "ponderhit"));
+    private static final Pattern SEND_OPTION = Pattern.compile(
+            "^setoption name (Threads|Hash|MultiPV|UCI_ShowWDL|UCI_Chess960|Ponder) value (\\d{1,7}|true|false)$");
+    private static final Pattern SEND_GO = Pattern.compile(
+            "^go( (infinite|ponder|(depth|nodes|movetime|mate|movestogo|wtime|btime|winc|binc) \\d{1,12}))*$");
+    private static final Pattern SEND_POSITION = Pattern.compile(
+            "^position (startpos|fen [pnbrqkPNBRQK1-8/]{15,90} [wb] (-|[KQkqA-Ha-h]{1,4}) (-|[a-h][36])( \\d{1,4} \\d{1,4})?)"
+                    + "( moves( [a-h][1-8][a-h][1-8][qrbn]?){1,1000})?$");
+
+    // download() fetches only from the API, which serves the player list itself.
+    private static final String DOWNLOADS_FROM = "api.premoved.com";
 
     private final Map<String, EngineSession> sessions = new ConcurrentHashMap<>();
 
@@ -172,10 +190,9 @@ public class PremovedNativePlugin extends Plugin {
     // ---------------------------------------------------------------- engine
 
     /**
-     * The engines shipped in the APK, by id, in the order the page lists them. Each is a binary shipped
-     * as a "library", the only kind of file Android still lets an app run (from nativeLibraryDir;
-     * tools/fetch-engine.mjs puts them there, tools/patch-android.mjs makes Android extract them at
-     * install). Lc0 carries its network inside the binary.
+     * The engines shipped in the APK, by id. Each is a binary shipped as a "library", the only kind of
+     * file Android still lets an app run (from nativeLibraryDir; tools/fetch-engine.mjs puts them there,
+     * tools/patch-android.mjs makes Android extract them at install).
      */
     private Map<String, String> bundledEngines() {
         Map<String, String> found = new LinkedHashMap<>();
@@ -183,14 +200,13 @@ public class PremovedNativePlugin extends Plugin {
         if (stockfish != null) {
             found.put("stockfish", stockfish);
         }
-        File lc0 = new File(getContext().getApplicationInfo().nativeLibraryDir, "liblc0.so");
-        if (lc0.exists()) {
-            found.put("lc0", lc0.getAbsolutePath());
-        }
         return found;
     }
 
-    /** Stockfish: the Dot Product build only on a CPU that has it. */
+    /**
+     * Stockfish: a universal build picks its instruction set itself; of two builds (ARMv8, and ARMv8 with
+     * Dot Product), the Dot Product one only on a CPU that has it.
+     */
     private String stockfishPath() {
         File directory = new File(getContext().getApplicationInfo().nativeLibraryDir);
         File dotProduct = new File(directory, "libstockfish_dotprod.so");
@@ -242,7 +258,7 @@ public class PremovedNativePlugin extends Plugin {
     public void engineSend(PluginCall call) {
         EngineSession session = sessions.get(call.getString("sessionId", ""));
         String command = call.getString("command", "");
-        if (session == null || command == null || command.indexOf('\n') >= 0 || command.indexOf('\r') >= 0) {
+        if (session == null || !allowedCommand(command)) {
             call.resolve();
             return;
         }
@@ -566,6 +582,33 @@ public class PremovedNativePlugin extends Plugin {
             return null;
         }
         return documents;
+    }
+
+    private static boolean allowedCommand(String command) {
+        if (command == null || command.length() > 8000 || command.indexOf('\n') >= 0 || command.indexOf('\r') >= 0
+                || command.indexOf('\0') >= 0) {
+            return false;
+        }
+        return SEND_SIMPLE.contains(command) || SEND_OPTION.matcher(command).matches()
+                || SEND_GO.matcher(command).matches() || SEND_POSITION.matcher(command).matches();
+    }
+
+    /** A plain file name in the cache folder: no "/", and never "." or "..", which name folders. */
+    private static boolean cacheName(String name) {
+        return name != null && !name.isEmpty() && !name.contains("/") && !name.equals(".") && !name.equals("..");
+    }
+
+    private static boolean fromApi(String address) {
+        if (address == null) {
+            return false;
+        }
+        try {
+            URL url = new URL(address);
+            return "https".equals(url.getProtocol()) && DOWNLOADS_FROM.equalsIgnoreCase(url.getHost())
+                    && url.getUserInfo() == null;
+        } catch (java.net.MalformedURLException error) {
+            return false;
+        }
     }
 
     /** Names between "/", never "." or "..": a path cannot leave the folder. */
@@ -1286,7 +1329,7 @@ public class PremovedNativePlugin extends Plugin {
     public void download(PluginCall call) {
         String address = call.getString("url", "");
         String name = call.getString("name", "download");
-        if (address == null || !address.startsWith("https://") || name == null || name.contains("/") || name.isEmpty()) {
+        if (!fromApi(address) || !cacheName(name)) {
             call.reject("Not a file the app downloads", "BAD_REQUEST");
             return;
         }
@@ -1340,7 +1383,7 @@ public class PremovedNativePlugin extends Plugin {
     @PluginMethod
     public void downloadRemove(PluginCall call) {
         String name = call.getString("name", "");
-        if (name != null && !name.isEmpty() && !name.contains("/")) {
+        if (cacheName(name)) {
             new File(getContext().getCacheDir(), name).delete();
         }
         call.resolve();
