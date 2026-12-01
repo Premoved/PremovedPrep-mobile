@@ -447,19 +447,6 @@ html.android label.ghost .format {
 	white-space: pre;
 }
 
-/* A collection on a phone: Back, its icon, badges and count on the first row; Import, Export and New
-   together on the second, at the right (and Copy, Delete or Paste under them). */
-@media (max-width: 599.98px) {
-	html.android .collection-view .toolbar-actions {
-		display: flex !important;
-		flex: 1 0 100%;
-		flex-wrap: wrap;
-		justify-content: flex-end;
-		align-items: center;
-		gap: 0.5rem;
-	}
-}
-
 html.android :is(.mode-toggle, .color-toggle, .source-toggle, .colour-toggle, .result-picker) button {
 	min-height: 44px !important;
 }
