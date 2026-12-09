@@ -372,4 +372,16 @@ export const PATCHES = [
 		find: "\t\t\t\t\t\t\t\t<button\n\t\t\t\t\t\t\t\t\ttype=\"button\"\n\t\t\t\t\t\t\t\t\tclass=\"action\"\n\t\t\t\t\t\t\t\t\t[class.current]=\"isDefault(engine)\"\n\t\t\t\t\t\t\t\t\t[disabled]=\"isDefault(engine)\"\n\t\t\t\t\t\t\t\t\t(click)=\"setDefault(engine)\"\n\t\t\t\t\t\t\t\t>\n\t\t\t\t\t\t\t\t\t{{ isDefault(engine) ? 'Default' : 'Set as default' }}\n\t\t\t\t\t\t\t\t</button>\n",
 		replace: "",
 	},
+	{
+		file: "src/app/features/analysis-board/state/engine.store.ts",
+		why: "Threads at most the number of cores, not the engine's 1024. Fixed the same way in the desktop app after 1.0.2: remove this edit when desktop/ moves to a version with it.",
+		find: "\t\t\treturn local.threads ? Math.max(1, local.maxThreads ?? this.capabilities.cores) : 1;",
+		replace: "\t\t\t// The engine's own maximum (1024 for Stockfish) is for any machine; more threads than cores\n\t\t\t// only slow the search and can run the device out of memory.\n\t\t\tconst cores = this.capabilities.cores;\n\t\t\treturn local.threads ? Math.max(1, Math.min(local.maxThreads ?? cores, cores)) : 1;",
+	},
+	{
+		file: "src/app/core/engine/engine-capabilities.ts",
+		why: "Mobile: Hash at most half the device's memory (2 GB on a 4 GB tablet), not 16 GB.",
+		find: "\treturn HASH_STEPS_MB.filter((step) => step <= engine.maxHashMb);",
+		replace: "\t// Mobile: at most half the device's memory; more can freeze a tablet for minutes.\n\tconst memoryGb = window.premovedDesktop?.platform === 'android' ? (readDeviceCapabilities().memoryGb ?? 4) : null;\n\tconst ceiling = memoryGb === null ? engine.maxHashMb : Math.min(engine.maxHashMb, (memoryGb * 1024) / 2);\n\treturn HASH_STEPS_MB.filter((step) => step <= ceiling);",
+	},
 ];
