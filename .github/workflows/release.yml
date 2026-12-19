@@ -1,0 +1,95 @@
+name: Release
+
+# Runs on a pushed v* tag: a signed APK attached to a draft release, published by hand once its notes are written.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # The APK is built only from a commit that passes every check.
+  verify:
+    uses: ./.github/workflows/ci.yml
+
+  apk:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: true
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Desktop sources and their piece and board images
+        working-directory: desktop
+        run: npm ci && npm run assets
+
+      - run: npm ci
+
+      # The token only raises the GitHub API rate limit for the engine download.
+      - name: Engine
+        run: npm run engine
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Web build and Android project
+        run: npm run sync
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      # The tag must match the version the APK reports.
+      - name: Version
+        run: |
+          version=$(grep -oE 'versionName "[^"]+"' android/app/build.gradle | cut -d'"' -f2)
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "build.gradle says $version, the tag is $GITHUB_REF_NAME"; exit 1; }
+
+      - name: Signed APK
+        working-directory: android
+        run: |
+          test -n "$KEYSTORE" || { echo "Secret ANDROID_KEYSTORE_BASE64 is not set."; exit 1; }
+          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon \
+            -Pandroid.injected.signing.store.file="$RUNNER_TEMP/release.jks" \
+            -Pandroid.injected.signing.store.password="$STORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias=PremovedPrep \
+            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+          rm "$RUNNER_TEMP/release.jks"
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
+      # Same certificate as the latest published APK: an APK under another key cannot update the app.
+      - name: Signature
+        run: |
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          cp android/app/build/outputs/apk/release/app-release.apk PremovedPrep.apk
+          gh release download --pattern PremovedPrep.apk --dir previous
+          new=$("$apksigner" verify --print-certs PremovedPrep.apk | grep 'SHA-256 digest')
+          old=$("$apksigner" verify --print-certs previous/PremovedPrep.apk | grep 'SHA-256 digest')
+          echo "$new"
+          test "$new" = "$old" || { echo "Not the key of the published PremovedPrep.apk ($old)."; exit 1; }
+          sha256sum PremovedPrep.apk > SHA256SUMS.txt
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Draft release
+        run: gh release create "$GITHUB_REF_NAME" PremovedPrep.apk SHA256SUMS.txt --draft --title "$GITHUB_REF_NAME" --notes ""
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

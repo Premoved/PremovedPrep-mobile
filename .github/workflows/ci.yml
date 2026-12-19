@@ -5,9 +5,19 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      desktop:
+        description: "Desktop sources: the pinned submodule, or PremovedPrep-App's main"
+        type: choice
+        options: [pinned, main]
+        default: pinned
+  workflow_call:
+  # Weekly against PremovedPrep-App's main, so a desktop change that breaks the patches shows before a release.
+  schedule:
+    - cron: '0 5 * * 1'
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ github.workflow }}-${{ github.event_name }}
   cancel-in-progress: true
 
 permissions:
@@ -23,8 +33,11 @@ jobs:
         with:
           submodules: true
 
-      # Without it: the desktop app's latest commit (tools/prepare.mjs looks for it in desktop/).
-      - if: hashFiles('desktop/package.json') == ''
+      # The desktop app's main replaces the pinned submodule on the weekly run or when asked.
+      - if: github.event_name == 'schedule' || inputs.desktop == 'main' || hashFiles('desktop/package.json') == ''
+        run: rm -rf desktop
+
+      - if: github.event_name == 'schedule' || inputs.desktop == 'main' || hashFiles('desktop/package.json') == ''
         uses: actions/checkout@v5
         with:
           repository: Premoved/PremovedPrep-App
@@ -40,6 +53,10 @@ jobs:
           cache: npm
 
       - run: npm ci
+
+      # Every patch in tools/patches.mjs still finds its place in the desktop sources.
+      - name: Desktop patches
+        run: npm run check:desktop
 
       - name: Web build
         run: npm run build
