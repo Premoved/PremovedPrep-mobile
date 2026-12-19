@@ -23,6 +23,7 @@ const EMPTY_MAIN_LINE_PGN = `[Event "Main line"]
 [Result "*"]
 [${TYPE_TAG} "MAIN_LINE"]
 
+*
 `;
 
 // Game counts per file, keyed by size and date, kept across restarts.
