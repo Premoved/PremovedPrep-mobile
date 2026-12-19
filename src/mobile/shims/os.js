@@ -1,4 +1,3 @@
-// node:os for the bundled desktop modules: the number of cores, for how many workers to start.
 
 function cores() {
 	return Math.max(1, globalThis.navigator?.hardwareConcurrency ?? 1);

@@ -1,6 +1,4 @@
-// The page's side of databases.worker.ts: one request at a time, as the worker has one connection.
-// A request sent with a channel replaces an earlier one on that channel that has not started yet,
-// with the desktop's SUPERSEDED answer (query-pool.js).
+// One request at a time; a newer request on the same channel replaces an older one.
 
 export class DatabaseWorker {
 	constructor(createWorker) {
@@ -25,7 +23,6 @@ export class DatabaseWorker {
 		return this.worker;
 	}
 
-	// onProgress: called with each { done, total } the worker reports before it answers (an import).
 	request(message, { channel = null, transfer = [], onProgress = null } = {}) {
 		return new Promise((resolve, reject) => {
 			if (channel) {

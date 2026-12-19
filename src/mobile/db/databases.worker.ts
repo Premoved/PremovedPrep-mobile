@@ -1,11 +1,6 @@
 /// <reference lib="webworker" />
 
-// The local databases' worker: SQLite (WebAssembly) on ordinary files in the app's private storage
-// (OPFS, folder premovedprep-databases), read through opfs-readonly-vfs.js, with the desktop's
-// queries.js and its import checks running unchanged on top (src/mobile/core/).
-//
-// Import copies the file in as a stream: its size is limited by free space, not by memory.
-// Queries run one at a time (client.js), as each file has a single OPFS handle.
+// The local databases' worker: SQLite (WebAssembly) on files in the app's private storage (OPFS).
 
 import sqlite3InitModule from '@sqlite.org/sqlite-wasm';
 
@@ -19,12 +14,10 @@ import playerQueries from '../core/player-queries.js';
 const { Reader, METHODS } = queries;
 const { isPrepared } = indexer;
 
-// As the desktop's query-worker.js: these reach the page with their own code.
 const PASSED_ON = new Set(['NOT_FOUND', 'BAD_REQUEST', 'UNKNOWN_METHOD', 'NO_POSITIONS', 'NEWER_VERSION']);
 
 const FOLDER = 'premovedprep-databases';
 
-// A progress message at most this often during an import.
 const PROGRESS_BYTES = 32 * 1024 * 1024;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -34,7 +27,6 @@ let vfs: ReadOnlyVfs;
 
 const ready: Promise<void> = (async () => {
 	const sqlite3: Any = await (sqlite3InitModule as Any)({
-		// prepare.mjs copies the file to the app's root.
 		locateFile: (file: string) => `/${file}`,
 		print: () => undefined,
 		printErr: (...parts: unknown[]) => console.error('[sqlite]', ...parts),
@@ -48,7 +40,6 @@ async function folder(): Promise<FileSystemDirectoryHandle> {
 	return root.getDirectoryHandle(FOLDER, { create: true });
 }
 
-// Names as databases.js gives them ("/TWIC.sqlite"): the file in the folder is "TWIC.sqlite".
 function fileNameOf(name: string): string {
 	return name.replace(/^\/+/, '');
 }
@@ -61,13 +52,12 @@ async function acquire(name: string): Promise<void> {
 	vfs.acquire(name, await readOnlyHandle(handle));
 }
 
-// Read only where the WebView allows it (Chromium 121 and later): such handles can be open in several
-// workers at once, so a database is still searched while index.worker.ts counts its positions.
+// Shared read-only handles (Chromium 121+): a database stays searchable while it is counted.
 async function readOnlyHandle(file: FileSystemFileHandle): Promise<FileSystemSyncAccessHandle> {
 	return (file as Any).createSyncAccessHandle({ mode: 'read-only' });
 }
 
-// Whether the handles above are really shared: an older WebView ignores the mode and locks the file.
+// An older WebView ignores the mode and locks the file.
 async function sharedReading(): Promise<boolean> {
 	const probe = await (await folder()).getFileHandle('.probe', { create: true });
 	const handle: Any = await readOnlyHandle(probe);
@@ -82,10 +72,8 @@ function release(name: string): void {
 	vfs.release(name)?.close();
 }
 
-// One per search database, and one per search database with its positions (as query-worker.js).
 const readers = new Map<string, Any>();
 
-// The offline player list: one reader per file (as player-query-worker.js).
 const playerReaders = new Map<string, Any>();
 
 async function playerReaderFor(file: string): Promise<Any> {
@@ -160,7 +148,6 @@ async function handle(message: Any, progress: (done: number, total: number) => v
 			closeReaders(message.file);
 			release(message.file);
 			await (await folder()).removeEntry(fileNameOf(message.file)).catch(() => undefined);
-			// The journal an indexing run keeps beside it (index.worker.ts).
 			await (await folder()).removeEntry(`${fileNameOf(message.file)}-journal`).catch(() => undefined);
 			return true;
 		case 'close':
@@ -173,7 +160,7 @@ async function handle(message: Any, progress: (done: number, total: number) => v
 			return sharedReading().catch(() => false);
 		case 'files': {
 			const names: string[] = [];
-			// keys() is in every Chromium WebView, not yet in TypeScript's DOM types.
+			// keys() exists in every Chromium WebView, not yet in TypeScript's DOM types.
 			for await (const key of ((await folder()) as Any).keys() as AsyncIterable<string>) {
 				names.push(`/${key}`);
 			}
@@ -196,8 +183,7 @@ async function sizeOf(name: string): Promise<number> {
 	}
 }
 
-// The file is written as it is read, so a database larger than the tablet's memory comes in too.
-// Then the desktop's checks (imported.js); a file that fails them is removed again.
+// Written as it is read, so a database larger than the memory fits; then the desktop's checks.
 async function importDatabase(name: string, source: File, progress: (done: number, total: number) => void): Promise<unknown> {
 	closeReaders(name);
 	release(name);

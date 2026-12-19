@@ -1,10 +1,8 @@
-// node:zlib for the bundled desktop modules: raw deflate with a preset dictionary, which the
-// browser's CompressionStream does not offer. Game texts packed on the desktop unpack here, and
-// the other way round.
+// Raw deflate with a preset dictionary, which CompressionStream lacks (pako).
 
 import * as exported from 'pako';
 
-// pako 2 has named exports; an older CommonJS build only a default one.
+// pako 2 has named exports; older CommonJS builds only a default.
 const pako = exported.inflateRaw ? exported : exported.default;
 
 function withDictionary(options) {
@@ -19,8 +17,7 @@ export function inflateRawSync(input, options) {
 	return Buffer.from(pako.inflateRaw(input, withDictionary(options)));
 }
 
-// The player list arrives gzipped: the browser's own DecompressionStream, read as chunks of bytes
-// (shims/stream.js and shims/readline.js pass it on).
+// The player list arrives gzipped: the browser's DecompressionStream, read in byte chunks.
 export function createGunzip() {
 	return {
 		attach(stream) {

@@ -1,12 +1,6 @@
 #!/usr/bin/env node
-// Run once after `npx cap add android` (npm run android:add does it), and again any time: every
-// change is made only if it is not there yet.
-//
-//   1. Native libraries are extracted at install (useLegacyPackaging): the engines are run as
-//      processes from nativeLibraryDir, which holds nothing when libraries stay packed in the APK.
-//   2. versionName / versionCode follow package.json (0.1.0 -> 0.1.0 / 100).
-//   3. The launcher icon and the splash screen are the app's own (resources/android/res, made from the
-//      desktop app's build/icon.png), copied over the ones Capacitor generates.
+// Idempotent: native libraries extracted at install, version from package.json, launcher icon
+// and splash from resources/android/res.
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { cp } from 'node:fs/promises';

@@ -1,5 +1,4 @@
-// The plugin's Android library module, wired into the app by `npx cap sync` (capacitor.settings.gradle).
-// SDK levels come from the app project (android/variables.gradle), with Capacitor 8's values as fallback.
+// Wired into the app by `npx cap sync`; SDK levels from android/variables.gradle.
 
 buildscript {
     repositories {

@@ -1,16 +1,5 @@
-// Builds .build/: the desktop app's sources with this repository's Android files over them.
-//
-//   1. PremovedPrep-App/src and /public are copied to .build/ (read only: the desktop app is never written).
-//   2. This repository's src/ is copied over them: whole files that differ on Android, and src/mobile/.
-//   3. The edits in tools/patches.mjs are applied; each must match exactly once.
-//   4. Desktop shell modules are bundled from the desktop app as ES modules into .build/src/mobile/core/,
-//      unchanged, so the logic stays the desktop's (tools/shell-modules.mjs).
-//   5. SQLite's WebAssembly file is copied to .build/public/, and the indexer's replay worker bundled there.
-//   6. The third-party notices are written to .build/public/licenses/ (tools/third-party.mjs).
-//
-// The desktop app is looked for in PREMOVEDPREP_DESKTOP, else in desktop/ (the git submodule), else in
-// ../PremovedPrep-App beside this folder.
-// `--check` stops after step 3: it only tells whether this repository still fits the desktop app.
+// Builds .build/: the desktop sources, this repo's src/ over them, tools/patches.mjs applied,
+// shell modules bundled, sqlite3.wasm copied. --check stops after the patches.
 
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -100,7 +89,7 @@ async function bundleShell() {
 		desktop: DESKTOP,
 		mobileSrc,
 		out: join(mobileSrc, 'core'),
-		// The desktop's own node_modules may be missing (a submodule checkout): this repository's are used.
+		// A submodule checkout has no node_modules: this repo's are used.
 		nodePaths: [join(ROOT, 'node_modules')],
 	});
 	await bundleReplayWorker({
@@ -118,7 +107,6 @@ async function bundleShell() {
 }
 
 function copyWasm() {
-	// SQLite's WebAssembly file, served at /sqlite3.wasm (db.worker.ts tells SQLite where it is).
 	const found = findFile(join(ROOT, 'node_modules', '@sqlite.org', 'sqlite-wasm'), 'sqlite3.wasm');
 	if (!found) {
 		fail('sqlite3.wasm was not found in node_modules/@sqlite.org/sqlite-wasm: run `npm install` first.');

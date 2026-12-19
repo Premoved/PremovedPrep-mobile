@@ -1,9 +1,7 @@
-// The file operations store.js needs, over the folder picked through Android's Storage Access
-// Framework. Paths are relative to that folder, with "/" between names.
+// The file operations store.js needs, over the picked folder; paths are "/"-separated.
 
 import { Native } from './native';
 
-// Each call is timed in the console ([timing] fs.*), to see what the folder costs on a device.
 async function timed(name, path, call) {
 	const started = performance.now();
 	try {

@@ -1,12 +1,10 @@
-// Android counterpart of PremovedPrep-App/shell/local/settings.js: the same value and methods, kept in
-// the WebView's localStorage (the app's private data) instead of local-resources.json.
+// Android counterpart of shell/local/settings.js, kept in localStorage.
 
 const KEY = 'premovedprep.local-resources';
 
 const EMPTY = {
 	engines: [],
 	databases: [],
-	// The positions of search databases, each built from one of them.
 	positionDatabases: [],
 	nextEngineId: 1,
 	nextDatabaseId: 1,

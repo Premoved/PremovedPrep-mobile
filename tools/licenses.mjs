@@ -1,5 +1,4 @@
-// After `ng build`: the list of bundled dependencies Angular writes to www/3rdpartylicenses.txt is put
-// beside the other notices, in www/licenses/, where the Third-party page and THIRD-PARTY.md point.
+// Copies Angular's www/3rdpartylicenses.txt into www/licenses/ after the build.
 
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';

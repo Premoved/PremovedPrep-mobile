@@ -1,6 +1,4 @@
-// node:crypto for the desktop modules bundled into the app (tools/shell-modules.mjs): only what
-// they use. SHA-1 builds the position keys; it must give the desktop's bytes, or a database made
-// on the desktop would not be found by the same positions here.
+// SHA-1 for position keys: must match the desktop's exactly.
 
 import { sha1 } from '@noble/hashes/legacy.js';
 

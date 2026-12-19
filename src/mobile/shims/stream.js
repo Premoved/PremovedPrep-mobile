@@ -1,5 +1,4 @@
-// node:stream for the bundled desktop modules: only what the player list's builder uses,
-// Readable.fromWeb(body).pipe(zlib.createGunzip()), over the browser's own streams.
+// Only Readable.fromWeb(body).pipe(zlib.createGunzip()), as the player list builder uses it.
 
 export const Readable = {
 	fromWeb(stream) {

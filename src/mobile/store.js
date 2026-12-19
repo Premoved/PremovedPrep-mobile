@@ -1,12 +1,4 @@
-// Android port of PremovedPrep-App/shell/local/store.js. Same collections, sidecars and answers;
-// the files live in the folder picked through the Storage Access Framework (files: saf-files.js).
-//
-// Differences from the desktop, all forced by Android:
-// - The user picks the parent folder (Documents is suggested); PremovedPrep/ is created inside it, as
-//   on the desktop. Paths are relative to the picked folder, and shown as "Documents/PremovedPrep/...".
-// - fs.existsSync / mkdirSync become awaited calls (the files are reached through the plugin).
-// - Atomic writes (temp file + rename) are done by the plugin's fsWrite.
-// - collectionId hashes the path relative to the picked folder: ids stay per device, as on the desktop.
+// Android port of PremovedPrep-App/shell/local/store.js, over the Storage Access Framework.
 
 import { sha1 } from '@noble/hashes/legacy.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
@@ -31,11 +23,9 @@ const EMPTY_MAIN_LINE_PGN = `[Event "Main line"]
 [Result "*"]
 [${TYPE_TAG} "MAIN_LINE"]
 
-*
 `;
 
-// Games per file, kept with the file's size and date: listing a shelf does not read every file again,
-// only the ones that changed. Kept across restarts, in the page's storage.
+// Game counts per file, keyed by size and date, kept across restarts.
 const COUNTS_KEY = 'premovedprep.gameCounts';
 const COUNTS_KEPT = 500;
 
@@ -55,17 +45,13 @@ const BLACK = `${ROOT_NAME}/Repertoire/Black`;
 export class LocalStore {
 	constructor(files, folderState) {
 		this.files = files;
-		// Asked once: the folder only changes when the user picks another (forgetFolder).
 		this.readFolderState = folderState;
 		this.knownState = null;
-		// Serialises writes, renames and removes so a save can never land between a rename's file
-		// move and its sidecar move, or race another save.
+		// Serialises writes, renames and removes, so a save never splits a file from its sidecar.
 		this.queue = Promise.resolve();
 		this.counts = loadCounts();
 		this.countsSaving = null;
-		// Sidecars read while listing a shelf, kept with their size and date like the counts.
 		this.sidecars = new Map();
-		// Collection id → { file, shelf } where it was last found (placeOf).
 		this.places = new Map();
 	}
 
@@ -79,7 +65,6 @@ export class LocalStore {
 		return this.knownState;
 	}
 
-	// Another folder was picked: nothing known about the old one applies.
 	forgetFolder() {
 		this.knownState = null;
 		this.sidecars.clear();
@@ -190,7 +175,6 @@ export class LocalStore {
 				sortOrder: sidecar && Number.isInteger(sidecar.sortOrder) ? sidecar.sortOrder : null,
 			});
 		}
-		// The custom order the user dragged into; files never placed (new, or from before) follow, by name.
 		return collections.sort(
 			(a, b) =>
 				(a.sortOrder ?? Number.MAX_SAFE_INTEGER) - (b.sortOrder ?? Number.MAX_SAFE_INTEGER) ||
@@ -198,7 +182,7 @@ export class LocalStore {
 		);
 	}
 
-	// Custom order of one shelf: each file's place is kept in its own sidecar, so it follows a rename.
+	// Each file's place is kept in its own sidecar, so it follows a rename.
 	async setOrder(ids) {
 		return this.serialised(async () => {
 			const list = Array.isArray(ids) ? ids : [];
@@ -217,7 +201,6 @@ export class LocalStore {
 	}
 
 	async placeOf(id) {
-		// Where the id was last seen, if the file is still there: one check instead of listing every shelf.
 		const seen = this.places.get(id);
 		if (seen) {
 			const stat = await this.files.stat(seen.file).catch(() => null);
@@ -272,8 +255,7 @@ export class LocalStore {
 			return [];
 		}
 		const when = await this.modified(place.file);
-		// Not caught: the sync reads through here, and a file it could not read must fail the sync,
-		// not be pushed as empty.
+		// Not caught: an unreadable file must fail the sync, not be pushed as empty.
 		const text = await this.files.readText(place.file);
 		const name = basename(place.file).slice(0, -4);
 
@@ -310,7 +292,6 @@ export class LocalStore {
 		};
 	}
 
-	// entry: the file as the shelf listing gave it (size, mtime); the count is reused while they match.
 	async count(file, entry) {
 		const known = this.counts.get(file);
 		if (entry && known && known.size === entry.size && known.mtime === entry.mtime) {
@@ -339,7 +320,6 @@ export class LocalStore {
 		}
 
 		const contents = shelf.kind === 'REPERTOIRE' ? EMPTY_MAIN_LINE_PGN : '';
-		// The icon chosen in the dialog, as setIcon and adopt keep it; none given → the folder.
 		const chosen = typeof icon === 'string' && icon.length > 0 ? icon : DEFAULT_ICON;
 		await this.writeCollection(file, contents, {
 			cloudId: null,
@@ -374,8 +354,7 @@ export class LocalStore {
 			throw coded('BAD_REQUEST', 'No storage folder has been chosen on this device');
 		}
 
-		// Copying a cloud collection that is already here makes no second copy (a second tap while the
-		// first copy is still being written would otherwise make one).
+		// A second tap while a copy is still being written must not make a second copy.
 		if (typeof cloudId === 'number') {
 			const twin = (await this.shelf(kind, color)).find((collection) => collection.cloudId === cloudId);
 			if (twin) {
@@ -400,7 +379,6 @@ export class LocalStore {
 		};
 	}
 
-	// Not a literal append: the file is read, extended and rewritten whole through writeCollection.
 	async append(id, text, stamp = {}) {
 		const place = await this.placeOf(id);
 		if (!place) {
@@ -450,11 +428,7 @@ export class LocalStore {
 		return true;
 	}
 
-	/**
-	 * Several entries of one file in a single rewrite. One by one would not work: removing an entry
-	 * renumbers every entry after it. `expected`, when given, is each entry's PGN as it was copied;
-	 * an entry that no longer matches (the file changed since) is left in place and reported.
-	 */
+	/** One rewrite for several entries: removing them one by one would renumber the rest. */
 	async removeEntries(entryIds, expected) {
 		const ids = [...new Set((entryIds ?? []).map(String))];
 		if (ids.length === 0) {
@@ -528,8 +502,7 @@ export class LocalStore {
 		});
 	}
 
-	// Serialised against writeCollection() and remove(): the file move and its sidecar move must
-	// not interleave with a save that is reading or rewriting the same collection.
+	// Serialised: the file move and its sidecar move must not interleave with a save.
 	async rename(id, name) {
 		return this.serialised(async () => {
 			const file = await this.fileFor(id);
@@ -595,7 +568,6 @@ export class LocalStore {
 		});
 	}
 
-	// listed: the sidecar as the shelf listing gave it (size, mtime); read again only when it changed.
 	async listedSidecar(file, listed) {
 		if (!listed) {
 			return null;
@@ -623,8 +595,7 @@ export class LocalStore {
 		await this.files.writeText(sidecarPath(file), `${JSON.stringify(value, null, '\t')}\n`);
 	}
 
-	// The plugin writes beside the file and renames over it: an interrupted write leaves the old
-	// version. Serialised against rename() and remove() on the same store.
+	// Temporary file, then rename (in the plugin): an interrupted write leaves the old version.
 	async writeCollection(file, text, sidecar) {
 		return this.serialised(async () => {
 			this.counts.delete(file);
@@ -641,13 +612,12 @@ function sidecarPath(file) {
 	return `${file.slice(0, -4)}${SIDECAR_SUFFIX}`;
 }
 
-// As on the desktop: relative to the PremovedPrep folder ("Library/Openings.pgn").
+// Relative to the PremovedPrep folder ("Library/Openings.pgn"), as on the desktop.
 function relative(file) {
 	return file.slice(ROOT_NAME.length + 1);
 }
 
-// Strips characters Windows forbids in a filename and trailing dots/spaces it silently drops. Kept as
-// on the desktop: the folder may be copied to a computer, and Android's FAT/exFAT cards refuse them too.
+// Characters Windows and FAT/exFAT cards refuse, and trailing dots and spaces.
 function fileName(name) {
 	const cleaned = String(name)
 		.replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ')
@@ -691,7 +661,6 @@ export function coded(code, message) {
 	return error;
 }
 
-// Derived from the path, not stored: changes if the file is renamed.
 function collectionId(file) {
 	return bytesToHex(sha1(utf8ToBytes(file))).slice(0, 16);
 }

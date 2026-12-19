@@ -1,9 +1,4 @@
-// Small edits to the desktop app's sources, applied to the copy in .build/src by tools/prepare.mjs.
-//
-// Each edit must find its text exactly once. When the desktop app changes that text, the build stops
-// and names the edit, so a difference made on purpose for Android is never lost silently on a sync.
-// Whole files that differ on Android live in src/ instead (same paths as in the desktop app).
-// Styles that differ on Android are in src/mobile/mobile.css, keyed on html.android.
+// Edits to the desktop sources in .build/src; each must match exactly once, or the build stops.
 
 export const PATCHES = [
 	{

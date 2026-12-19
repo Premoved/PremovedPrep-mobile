@@ -1,4 +1,3 @@
-// node:path for the bundled desktop modules: "/" paths, which is how the Android app names its files.
 
 export const sep = '/';
 

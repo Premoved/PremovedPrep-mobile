@@ -1,17 +1,4 @@
-// Android counterpart of PremovedPrep-App/shell/local/database.js: the same settings entries, cards,
-// answers and events, for databases kept in the app's private storage (OPFS).
-//
-// Queries go to db/databases.worker.ts, one at a time. Indexing (a PGN into a search database, a
-// search database's positions) runs the desktop's own indexer in db/index.worker.ts, one worker per
-// run: Stop ends that worker, and Resume carries on from what was committed, as on the desktop.
-// A file is written by one worker at a time: the query worker lets go of a database before a run
-// writes it, and a search database is not queried while its positions are being counted (they read it).
-//
-// What differs from the desktop, by necessity:
-// - A picked PGN is copied into the app's storage first (the picked file may not be readable again),
-//   and the copy is removed once every game is in: as on the desktop, the database keeps each game's
-//   text and does not need its PGN. So Rebuild works only while the copies are still there.
-// - Export (.ppdb) saves through the system's save dialog, in pieces (the file can be larger than memory).
+// Android counterpart of shell/local/database.js, for databases kept in the app's private storage.
 
 import { coded } from './store.js';
 import { runWorker } from './players.js';
@@ -27,7 +14,6 @@ const NOT_YET = 'Not in the Android version yet.';
 
 const LOCATION = 'App storage';
 
-// The copies of the picked PGNs, in the app's storage (db/index.worker.ts writes them).
 const PGN_FOLDER = 'premovedprep-pgn';
 
 const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
@@ -40,18 +26,16 @@ export class Databases {
 		this.emit = emit;
 		this.createIndexWorker = createIndexWorker;
 		this.copying = new Set();
-		// id (search or position database) → its run: { stop }.
 		this.building = new Map();
 		this.progress = new Map();
-		// Runs stopped on purpose (Stop, Remove): their end is not a failure.
+		// Stopped on purpose (Stop, Remove): not reported as a failure.
 		this.stopped = new Set();
-		// Search databases whose positions are being counted: the run reads their file.
 		this.reading = new Set();
 		this.awake = false;
 		this.forgetImports();
 	}
 
-	// An import cut short (the app closed while copying) leaves an entry that never became ready.
+	// An import cut short by closing the app leaves an entry that never became ready.
 	forgetImports() {
 		const left = this.entries().filter((entry) => entry.importing === true);
 		if (left.length === 0) {
@@ -97,8 +81,7 @@ export class Databases {
 		return this.worker.request({ op: 'size', file }).catch(() => 0);
 	}
 
-	// The screen stays on while a database is indexed, counted or copied: Android would otherwise
-	// stop the app part way once the screen goes off.
+	// Screen kept on while a run lasts: Android stops the app part way once the screen goes off.
 	keepAwake() {
 		const busy = this.building.size + this.copying.size > 0;
 		if (busy === this.awake) {
@@ -147,7 +130,6 @@ export class Databases {
 		return cards;
 	}
 
-	// Asked once: whether a database can be read by two workers at once (databases.worker.ts).
 	sharedReading() {
 		this.shared ??= this.worker.request({ op: 'shared' }).catch(() => false);
 		return this.shared;
@@ -157,9 +139,6 @@ export class Databases {
 		throw coded('FAILED', NOT_YET);
 	}
 
-	// ------------------------------------------------------------------ indexing a PGN
-
-	// Throws, with the reason, when the storage has no room for this much.
 	async roomFor(bytes) {
 		const { bytes: free } = await this.native.freeSpace().catch(() => ({ bytes: Infinity }));
 		if (free < bytes) {
@@ -170,10 +149,8 @@ export class Databases {
 		}
 	}
 
-	// A new search database from a picked PGN: listed at once, indexed in the background.
 	async add(file) {
 		pgnOnly(file);
-		// The copy of the PGN, then the database next to it.
 		await this.roomFor(file.size * (1 + SEARCH_PER_PGN_BYTE));
 		const id = this.settings.takeDatabaseId();
 		const name = file.name.replace(/\.pgn$/i, '').trim() || `Database ${id}`;
@@ -205,7 +182,6 @@ export class Databases {
 		void this.run(id, true, [{ path: source.path, file }]).catch(() => undefined);
 	}
 
-	// Another PGN into a database: only its games are read.
 	async append(id, file) {
 		const entry = this.entry(id);
 		if (!entry) {
@@ -232,7 +208,7 @@ export class Databases {
 		void this.run(id, false).catch(() => undefined);
 	}
 
-	// From nothing: possible while the copies of its PGNs are still in the app (a run that never finished).
+	// Possible only while the copies of its PGNs are still in the app.
 	async rebuild(id) {
 		const entry = this.entry(id);
 		if (!entry) {
@@ -251,7 +227,7 @@ export class Databases {
 		if (sources.length === 0) {
 			throw coded('FAILED', 'This database was imported: it has no PGN to index again.');
 		}
-		// Its games get new ids: positions built from the old ones would point at the wrong games.
+		// New game ids: positions built from the old ones would point at the wrong games.
 		const positions = this.positionsFor(id);
 		if (positions) {
 			await this.removePositions(positions.id);
@@ -261,7 +237,7 @@ export class Databases {
 		void this.run(id, true).catch(() => undefined);
 	}
 
-	// One run writes a file at a time, and a database's positions read its games while they are counted.
+	// One run per file; counting positions reads the database's games.
 	notWhileBusy(databaseId) {
 		if (this.building.has(databaseId) || this.copying.has(databaseId)) {
 			throw coded('FAILED', 'This database is already being indexed.');
@@ -274,7 +250,6 @@ export class Databases {
 
 	async run(id, restart, incoming = []) {
 		const entry = this.entry(id);
-		// The query worker lets go of the file this run writes.
 		await this.worker.request({ op: 'close', file: entry.index }).catch(() => undefined);
 		this.write(id, { failure: null, ready: false });
 		this.emit('db.changed', {});
@@ -286,7 +261,6 @@ export class Databases {
 				incoming,
 				restart,
 			});
-			// The files as the database lists them (an imported one also lists the desktop's), named for the row.
 			const named = (counted.sources ?? sourcesOf(entry)).map(
 				(one) =>
 					sourcesOf(this.entry(id)).find((known) => known.path === one.path) ?? {
@@ -304,7 +278,7 @@ export class Databases {
 				failure: null,
 				updatedAt: new Date().toISOString(),
 			});
-			// Games taken out and read again: positions kept apart still point at the old ones.
+			// Games read again: separate positions still point at the old ones.
 			const positions = this.positionsFor(id);
 			if (counted.replaced > 0 && positions && !positions.combined) {
 				this.writePositions(positions.id, { outdated: true });
@@ -314,7 +288,6 @@ export class Databases {
 		} catch (error) {
 			const stopped = this.stopped.has(id);
 			this.failed(id, entry.name, error);
-			// A first run that failed before anything was kept leaves nothing worth resuming.
 			if (!stopped && restart && incoming.length > 0) {
 				await this.forget(id);
 			}
@@ -323,7 +296,6 @@ export class Databases {
 		}
 	}
 
-	// One worker per run; its progress goes to the row as the desktop's showProgress() sends it.
 	index(id, message, { positions = false } = {}) {
 		if (this.building.has(id)) {
 			return Promise.reject(coded('FAILED', 'This database is already being indexed.'));
@@ -353,7 +325,7 @@ export class Databases {
 
 			worker.onmessage = ({ data }) => {
 				if (data.type === 'progress') {
-					// Counting positions: one percentage for the run, reading the games about 70% of it.
+					// One percentage for the run; reading the games is about 70% of it.
 					let shown = { stage: data.stage, done: data.done, total: data.total };
 					if (positions) {
 						const share = data.total > 0 ? Math.min(1, data.done / data.total) : 0;
@@ -380,7 +352,6 @@ export class Databases {
 		});
 	}
 
-	// Kept on the entry, so the reason is still there for a page opened later, and announced.
 	failed(id, name, error) {
 		if (this.stopped.delete(id)) {
 			return;
@@ -404,9 +375,6 @@ export class Databases {
 		return true;
 	}
 
-	// ------------------------------------------------------------------ positions
-
-	// The search databases positions can be built from, with the room each would take.
 	async positionCandidates() {
 		const { bytes: free } = await this.native.freeSpace().catch(() => ({ bytes: 0 }));
 		const databases = [];
@@ -428,13 +396,12 @@ export class Databases {
 		return { free, databases };
 	}
 
-	// As the desktop's estimate, from the PGN's size; an imported database has only its own size to go by.
+	// From the PGN's size, as on the desktop; an imported database has only its own size.
 	async positionsNeed(entry) {
 		const pgn = pgnBytes(entry);
 		return Math.round(pgn > 0 ? pgn * POSITIONS_PER_PGN_BYTE : (await this.sizeOf(entry.index)) * 1.3);
 	}
 
-	// Listed, and the reason it cannot be given right away if there is one; counting is then started apart.
 	async newPositions(databaseId) {
 		const search = this.entry(databaseId);
 		if (!search) {
@@ -452,7 +419,6 @@ export class Databases {
 		const taken = new Set(
 			[...this.entries(), ...this.positionEntries()].map((entry) => String(entry.index).toLowerCase()),
 		);
-		// Beside its search database, under the same name: "/TWIC.sqlite", "/TWIC.positions.sqlite".
 		const base = String(search.index).replace(/\.sqlite$/i, '');
 		let index = `${base}.positions.sqlite`;
 		for (let copy = 2; taken.has(index.toLowerCase()); copy++) {
@@ -480,7 +446,6 @@ export class Databases {
 		return id;
 	}
 
-	// Throws when it cannot be done now; otherwise whether it starts from nothing.
 	checkUpdate(id) {
 		const entry = this.positionEntry(id);
 		if (!entry) {
@@ -500,13 +465,12 @@ export class Databases {
 		const entry = this.positionEntry(id);
 		const search = this.entry(entry.databaseId);
 		const file = this.positionFile(entry);
-		// The positions file is this run's. The games are only read: where the WebView lets two workers
-		// read one file, the database is still searched meanwhile; otherwise searches wait for the run.
+		// Games are only read: where two workers may read one file, searching goes on meanwhile.
 		const shared = await this.sharedReading();
 		if (!shared) {
 			this.reading.add(entry.databaseId);
 		}
-		// Let go of in any case: a handle left from an import would lock the file.
+		// Released in any case: a handle left from an import would lock the file.
 		await this.worker.request({ op: 'close', file: search.index }).catch(() => undefined);
 		await this.worker.request({ op: 'close', file }).catch(() => undefined);
 		this.writePositions(id, { failure: null, ...(restart ? { ready: false, upTo: 0, positions: 0 } : {}) });
@@ -529,7 +493,7 @@ export class Databases {
 			this.emit('db.changed', {});
 			return true;
 		} catch (error) {
-			// A first count cut short is resumed later; an update cut short leaves the old count usable.
+			// A first count cut short resumes later; an update cut short keeps the old count.
 			if (restart || this.positionEntry(id)?.upTo === 0) {
 				this.writePositions(id, { ready: false });
 			}
@@ -541,8 +505,7 @@ export class Databases {
 		}
 	}
 
-	// As the desktop's Export: a copy of the database, sealed as an export (db/index.worker.ts), saved where
-	// the user chooses. Answers with the name it was saved under, or null when the dialog was closed.
+	// A sealed copy of the database, saved where the user chooses; answers with the name used.
 	async exportTo(id) {
 		const entry = this.entry(id);
 		if (!entry) {
@@ -573,10 +536,8 @@ export class Databases {
 		this.emit('db.changed', {});
 		let ok = false;
 		try {
-			// A handle left from an import would keep the export from reading the file.
 			await this.worker.request({ op: 'close', file: entry.index }).catch(() => undefined);
 			const names = Object.fromEntries(sourcesOf(entry).filter((one) => one.name).map((one) => [one.path, one.name]));
-			// Half the bar for the copy, half for saving it.
 			const { bytes } = await runWorker(
 				this.createIndexWorker,
 				{ op: 'export', index: entry.index, part, maxPly: entry.maxPly ?? DEFAULT_MAX_PLY, names },
@@ -600,8 +561,7 @@ export class Databases {
 		}
 	}
 
-	// A file made by Export on the desktop, copied in as a database of its own. Listed while it
-	// copies; it leaves the list again if the file is not a whole, current export.
+	// A desktop export, copied in; it leaves the list again if it is not a whole, current export.
 	async importFrom(file) {
 		const { bytes: free } = await this.native.freeSpace().catch(() => ({ bytes: Infinity }));
 		if (free < file.size * 1.1) {
@@ -637,7 +597,7 @@ export class Databases {
 		this.emit('db.changed', {});
 
 		try {
-			// The File itself goes to the worker, which copies it in as a stream: no size limit but free space.
+			// Copied as a stream by the worker: no size limit but free space.
 			const started = Date.now();
 			const found = await this.worker.request(
 				{ op: 'import', file: index, source: file },
@@ -686,7 +646,6 @@ export class Databases {
 		}
 	}
 
-	// A database and everything it has here: its file, its journal, the copies of its PGNs.
 	async forget(id) {
 		const entry = this.entry(id);
 		if (!entry) {
@@ -798,7 +757,6 @@ export class Databases {
 		return this.ask(databaseId, 'opponentGames', scope, channel);
 	}
 
-	// From the database's positions when they cover all its games; built from the games otherwise.
 	opponentTree(databaseId, scope, channel) {
 		const positions = this.positionsFor(databaseId);
 		const search = this.entry(databaseId);
@@ -811,13 +769,11 @@ export class Databases {
 	}
 }
 
-// As database.js card(), with the file's place shown inside the app's storage.
 function card(entry, bytes, running) {
 	const sources = sourcesOf(entry);
 	return {
 		id: entry.id,
 		name: entry.name,
-		// The PGN's own name: its copy in the app has a made-up one.
 		path: sources[0]?.name ?? sources[0]?.path ?? '',
 		games: entry.games,
 		positions: entry.positions,
@@ -827,7 +783,6 @@ function card(entry, bytes, running) {
 		pgnBytes: pgnBytes(entry),
 		ready: entry.ready === true && entry.version === INDEX_VERSION,
 		stale: entry.ready === true && entry.version !== INDEX_VERSION,
-		// Stopped part way (Stop, the app closed): Resume carries on.
 		paused: entry.ready !== true && entry.version === INDEX_VERSION && !running && entry.importing !== true,
 		failure: entry.ready === true || running ? null : (entry.failure ?? null),
 		updatedAt: entry.updatedAt,
@@ -848,18 +803,16 @@ function pgnBytes(entry) {
 	return sourcesOf(entry).reduce((sum, source) => sum + (source.bytes ?? 0), 0);
 }
 
-// Where the copy of a database's nth PGN is kept: "/pgn/12-1.pgn" (db/index.worker.ts keeps it in PGN_FOLDER).
 function pgnPath(id, nth) {
 	return `/pgn/${id}-${nth}.pgn`;
 }
 
-// The databases' folder in the app's storage (db/databases.worker.ts keeps them there).
 async function databaseFolder() {
 	const root = await navigator.storage.getDirectory();
 	return root.getDirectoryHandle('premovedprep-databases', { create: true });
 }
 
-// The pieces an export is saved in, through the plugin: small enough for one call.
+// Small enough for one plugin call.
 const EXPORT_PIECE = 4 * 1024 * 1024;
 
 function base64Of(blob) {
@@ -895,12 +848,11 @@ async function removePgns(paths) {
 	}
 }
 
-// A stopped run's worker lets go of its files shortly after it is ended; removing them waits for that.
+// A stopped worker releases its files shortly after; removing them waits for that.
 function settle() {
 	return new Promise((resolve) => setTimeout(resolve, 500));
 }
 
-// The time left of a run, from its speed in the step it is in (the desktop's estimate.js, simply).
 class Pace {
 	constructor() {
 		this.stage = null;
@@ -922,7 +874,6 @@ class Pace {
 	}
 }
 
-// The database's name as a file name, unique among the app's databases: "/TGigabase2.sqlite", "/TGigabase2 (2).sqlite".
 function fileNameFor(name, taken) {
 	let base = String(name)
 		.replace(/[<>:"/\\|?*\u0000-\u001f]/g, ' ')
@@ -940,8 +891,6 @@ function fileNameFor(name, taken) {
 	}
 }
 
-// The row's progress during a copy, in the shape the desktop's showProgress() sends (stage, done,
-// total, and the time left worked out from the speed so far).
 function copyProgress(stage, done, total, started) {
 	const elapsed = (Date.now() - started) / 1000;
 	const rate = elapsed > 0 ? done / elapsed : 0;
@@ -959,7 +908,6 @@ function gigabytes(bytes) {
 	return (bytes / 1e9).toFixed(bytes < 1e9 ? 2 : 1);
 }
 
-// The system's file chooser, from the page: the Android counterpart of the desktop's open dialog.
 export function pickFile(accept) {
 	return new Promise((resolve) => {
 		const input = document.createElement('input');

@@ -1,6 +1,4 @@
-// Android counterpart of PremovedPrep-App/shell/local/bridge.js + the ipcMain handler in main.js:
-// the same methods and the same { ok, value } / { ok: false, code, message } answers, so the page's
-// AgentBridgeService works unchanged.
+// Android counterpart of shell/local/bridge.js: the same methods and { ok, value } answers.
 
 import { MOBILE_VERSION } from './version';
 import { coded } from './store.js';
@@ -45,7 +43,6 @@ export class Bridge {
 				message: error && error.message ? error.message : String(error),
 			};
 		} finally {
-			// Where the time goes, for chrome://inspect (the console of the app's page).
 			console.info(`[timing] ${method} ${Math.round(performance.now() - started)} ms`);
 		}
 	}
@@ -119,7 +116,7 @@ export class Bridge {
 			'db.list': () => this.databases.list(),
 			'positions.list': () => this.databases.positionsList(),
 			'positions.candidates': () => this.databases.positionCandidates(),
-			// As on the desktop: these return the list once the run has started; progress follows as db.progress.
+			// Answered once the run starts; progress follows as db.progress.
 			'db.choose': () => this.chooseDatabase(),
 			'db.append': ({ databaseId }) => this.appendToDatabase(databaseId),
 			'db.rebuild': async ({ databaseId }) => {
@@ -137,7 +134,7 @@ export class Bridge {
 				return this.databases.list();
 			},
 			'db.cancel': ({ databaseId }) => this.databases.cancel(databaseId),
-			// The database lives inside the app: there is no folder to show it in.
+			// Nothing to reveal: the database lives inside the app.
 			'db.reveal': () => true,
 			'positions.add': async ({ databaseId }) => {
 				const positionsId = await this.databases.newPositions(databaseId);
@@ -173,7 +170,6 @@ export class Bridge {
 				return game;
 			},
 
-			// The offline FIDE player list (players.js), as on the desktop.
 			'players.status': () => this.players.status(),
 			'players.update': ({ version, url, format }) => this.players.update({ version, url, format }),
 			'players.search': ({ q, limit, channel }) => this.players.search(q, limit, channel),
@@ -182,9 +178,7 @@ export class Bridge {
 		};
 	}
 
-	// The file chooser opens on the click that asked for it (the desktop opens its own dialog here).
-	// The system's file chooser in place of the desktop's open dialog, with no filter: Android knows .pgn
-	// files under several types, or none. The PGN is copied into the app first.
+	// No filter: Android knows .pgn under several types or none; the file is copied into the app.
 	async chooseDatabase() {
 		const file = await pickFile('');
 		if (file) {
@@ -211,8 +205,7 @@ export class Bridge {
 		return this.databases.importFrom(file);
 	}
 
-	// As on the desktop, the parent folder is picked and PremovedPrep/ is created inside it. The system
-	// picker opens on Documents, so one tap ("Use this folder") keeps everything in Documents/PremovedPrep.
+	// The parent is picked and PremovedPrep/ made inside it; the picker opens on Documents.
 	async chooseFolder() {
 		const picked = await this.native.folderPick();
 		if (!picked.picked) {

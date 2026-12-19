@@ -1,17 +1,6 @@
 #!/usr/bin/env node
-// Puts Stockfish for Android where the plugin looks for it: the plugin's jniLibs, so Android installs it
-// in nativeLibraryDir, the one place an app may run a binary from. The release is the desktop's: its tag
-// is read from PremovedPrep-App/tools/fetch-engine.mjs.
-//
-// Either way one file, libstockfish.so: a universal build (ARMv8 and ARMv8 with Dot Product, one copy of the
-// network), which picks its instruction set itself.
-//
-// First choice: this repository's build, with 16 KB page alignment, which runs on devices with 4 KB and
-// with 16 KB pages (.github/workflows/engines.yml publishes it in the release stockfish-<tag>). Until that
-// release exists, the official build, which runs only on 4 KB devices; PREMOVEDPREP_ENGINES_FROM=official
-// takes that in any case.
-//
-// The binary is GPL-3.0 and stays out of the repository, as on the desktop.
+// Stockfish into the plugin's jniLibs, installed to nativeLibraryDir, where it may run.
+// This repo's 16 KB build (Engines workflow), else the official one (PREMOVEDPREP_ENGINES_FROM).
 
 import { execFileSync } from 'node:child_process';
 import { createWriteStream, existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -51,7 +40,6 @@ if (!(await ownBuilds())) {
 }
 checkPages();
 
-// The 16 KB build of this repository's Engines workflow, if it is published for this version.
 async function ownBuilds() {
 	if (process.env.PREMOVEDPREP_ENGINES_FROM === 'official') {
 		return false;
@@ -70,7 +58,7 @@ async function ownBuilds() {
 	return true;
 }
 
-// Whether each binary also runs on a device with 16 KB memory pages: every loaded segment must allow it.
+// Each binary must also run with 16 KB memory pages: every loaded segment must allow it.
 function checkPages() {
 	const PAGE = 16 * 1024;
 	for (const name of readdirSync(INTO)) {
@@ -100,8 +88,7 @@ async function stockfish() {
 	const assets = release.assets ?? [];
 	const named = (pattern) => assets.find((asset) => pattern.test(asset.name));
 
-	// A universal build picks its instruction set itself (from sf_19: stockfish-android-arm64-universal.tar.gz);
-	// before it, the two ARMv8 builds.
+	// From sf_19 one universal build; before it, two ARMv8 builds.
 	const universal =
 		named(/^stockfish-android-arm64-universal\b/i) ??
 		named(/^stockfish-android-armv8-universal\b/i) ??

@@ -1,4 +1,3 @@
-// Paths inside the picked folder: names joined by "/".
 
 export function dirname(path) {
 	const at = path.lastIndexOf('/');

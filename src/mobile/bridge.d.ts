@@ -1,5 +1,4 @@
-// Loose types for the plain-JavaScript ports (store.js, engines.js...), which stay close to the
-// desktop's shell code.
+// Loose types for the plain-JavaScript ports.
 export declare class Bridge {
 	constructor(parts: { store: unknown; engines: unknown; databases: unknown; players: unknown; native: unknown });
 	emit(event: string, data: unknown): void;

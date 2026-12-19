@@ -60,30 +60,24 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
-/**
- * What the desktop app's Node shell does with the system, for the Android app: the Stockfish
- * process, the storage folder (Storage Access Framework), files in it, saving a file, and a few
- * window settings. The page reaches it through src/mobile/native.ts.
- */
+/** The desktop shell's system access on Android: engines, the storage folder, files, saving. */
 @CapacitorPlugin(name = "PremovedNative")
 public class PremovedNativePlugin extends Plugin {
 
     private static final String PREFS = "premovedprep";
     private static final String TREE = "storageTree";
-    // Whether Documents/PremovedPrep was already there at this installation's first start (see inherited()).
+    // Whether Documents/PremovedPrep existed at this installation's first start.
     private static final String INHERITED = "defaultInherited";
-    // Values kept for the next start (keepSet, keepGet).
     private static final String KEPT = "kept.";
     private static final String EXTERNAL_STORAGE = "com.android.externalstorage.documents";
     private static final String DOCUMENTS = "primary:Documents";
     private static final String ROOT_NAME = "PremovedPrep";
     private static final String TEMP_MIME = "application/octet-stream";
 
-    // As on the desktop: only a web address or mailto is handed to the system.
+    // Only a web address or mailto is handed to the system, as on the desktop.
     private static final Pattern HANDS_OVER = Pattern.compile("^(https?://|mailto:).*", Pattern.CASE_INSENSITIVE);
 
-    // engines.js allow-lists what it sends; repeated here, at the bridge, because the page is what a check
-    // must hold against: setoption's Debug Log File/EvalFile/SyzygyPath can read or write files.
+    // Checked here too: setoption EvalFile, SyzygyPath and Debug Log File can touch files.
     private static final Set<String> SEND_SIMPLE =
             new HashSet<>(Arrays.asList("uci", "isready", "ucinewgame", "stop", "quit", "ponderhit"));
     private static final Pattern SEND_OPTION = Pattern.compile(
@@ -94,12 +88,11 @@ public class PremovedNativePlugin extends Plugin {
             "^position (startpos|fen [pnbrqkPNBRQK1-8/]{15,90} [wb] (-|[KQkqA-Ha-h]{1,4}) (-|[a-h][36])( \\d{1,4} \\d{1,4})?)"
                     + "( moves( [a-h][1-8][a-h][1-8][qrbn]?){1,1000})?$");
 
-    // download() fetches only from the API, which serves the player list itself.
+    // Only the API, which serves the player list.
     private static final String DOWNLOADS_FROM = "api.premoved.com";
 
     private final Map<String, EngineSession> sessions = new ConcurrentHashMap<>();
 
-    // A file being written piece by piece (an export): token → where it goes, and the stream into it.
     private static final class Export {
         final Uri target;
         final OutputStream output;
@@ -111,8 +104,6 @@ public class PremovedNativePlugin extends Plugin {
     }
 
     private final Map<String, Export> exports = new ConcurrentHashMap<>();
-
-    // ---------------------------------------------------------------- device
 
     @PluginMethod
     public void info(PluginCall call) {
@@ -130,7 +121,6 @@ public class PremovedNativePlugin extends Plugin {
         call.resolve(result);
     }
 
-    /** Free space where the app keeps its own data (the local databases live there). */
     @PluginMethod
     public void freeSpace(PluginCall call) {
         StatFs stat = new StatFs(getContext().getFilesDir().getAbsolutePath());
@@ -140,7 +130,7 @@ public class PremovedNativePlugin extends Plugin {
         call.resolve(result);
     }
 
-    /** The screen stays on while an indexing runs; Android would otherwise suspend the app. */
+    /** Keeps the screen on while indexing; Android would otherwise suspend the app. */
     @PluginMethod
     public void keepAwake(PluginCall call) {
         boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
@@ -173,7 +163,6 @@ public class PremovedNativePlugin extends Plugin {
         }
     }
 
-    /** Light or dark icons on the status and navigation bars, to match the theme behind them. */
     @PluginMethod
     public void systemBars(PluginCall call) {
         boolean dark = Boolean.TRUE.equals(call.getBoolean("darkBackground", false));
@@ -187,13 +176,7 @@ public class PremovedNativePlugin extends Plugin {
         });
     }
 
-    // ---------------------------------------------------------------- engine
-
-    /**
-     * The engines shipped in the APK, by id. Each is a binary shipped as a "library", the only kind of
-     * file Android still lets an app run (from nativeLibraryDir; tools/fetch-engine.mjs puts them there,
-     * tools/patch-android.mjs makes Android extract them at install).
-     */
+    /** Engines shipped as native libraries, the only binaries Android lets an app run. */
     private Map<String, String> bundledEngines() {
         Map<String, String> found = new LinkedHashMap<>();
         String stockfish = stockfishPath();
@@ -203,10 +186,7 @@ public class PremovedNativePlugin extends Plugin {
         return found;
     }
 
-    /**
-     * Stockfish: a universal build picks its instruction set itself; of two builds (ARMv8, and ARMv8 with
-     * Dot Product), the Dot Product one only on a CPU that has it.
-     */
+    /** The Dot Product build only on a CPU that supports it. */
     private String stockfishPath() {
         File directory = new File(getContext().getApplicationInfo().nativeLibraryDir);
         File dotProduct = new File(directory, "libstockfish_dotprod.so");
@@ -240,7 +220,7 @@ public class PremovedNativePlugin extends Plugin {
             return;
         }
         try {
-            // Started in the app's own files folder: anything an engine writes beside itself stays there.
+            // Run in the app's files folder: whatever the engine writes stays there.
             Process process = new ProcessBuilder(path).directory(getContext().getFilesDir()).start();
             String sessionId = UUID.randomUUID().toString();
             EngineSession session = new EngineSession(sessionId, process);
@@ -265,7 +245,7 @@ public class PremovedNativePlugin extends Plugin {
         try {
             session.send(command);
         } catch (IOException ignored) {
-            // The process is gone; engineClosed follows from its reader.
+            // engineClosed follows from the reader.
         }
         call.resolve();
     }
@@ -303,7 +283,7 @@ public class PremovedNativePlugin extends Plugin {
             Thread output = new Thread(this::readLines, "stockfish-out");
             output.setDaemon(true);
             output.start();
-            // Read and dropped, as on the desktop (stdio 'ignore'): a full pipe would stall the engine.
+            // Drained: a full stderr pipe would stall the engine.
             Thread errors = new Thread(this::drainErrors, "stockfish-err");
             errors.setDaemon(true);
             errors.start();
@@ -348,7 +328,7 @@ public class PremovedNativePlugin extends Plugin {
             input.flush();
         }
 
-        // quit lets the engine free its hash table; the process is ended a moment later regardless.
+        // quit lets the engine free its hash; the process is ended shortly after regardless.
         void close() {
             try {
                 send("quit");
@@ -358,8 +338,6 @@ public class PremovedNativePlugin extends Plugin {
             new Handler(Looper.getMainLooper()).postDelayed(process::destroy, 1000);
         }
     }
-
-    // ---------------------------------------------------------------- storage folder
 
     private SharedPreferences prefs() {
         return getContext().getSharedPreferences(PREFS, Activity.MODE_PRIVATE);
@@ -396,7 +374,7 @@ public class PremovedNativePlugin extends Plugin {
         return state;
     }
 
-    /** "primary:Documents" → "Documents"; "1234-5678:Chess" → "1234-5678/Chess"; "primary:" → "Internal storage". */
+    /** "primary:Documents" → "Documents", "1234-5678:Chess" → "1234-5678/Chess". */
     private static String displayOf(Uri tree) {
         String id;
         try {
@@ -413,16 +391,12 @@ public class PremovedNativePlugin extends Plugin {
         return path.isEmpty() ? volume : volume + "/" + path;
     }
 
-    /**
-     * Documents/PremovedPrep left by an earlier installation of the app: uninstalling leaves the folder
-     * (Android keeps shared storage), but this installation cannot see the files in it until the user picks
-     * the folder once. Looked at the first start only, before this installation writes anything there.
-     */
+    /** A leftover Documents/PremovedPrep is unreadable until picked; checked before any write. */
     private boolean inherited() {
         SharedPreferences prefs = prefs();
         if (!prefs.contains(INHERITED)) {
             File documents = defaultFolder();
-            // An update keeps the app's own files visible: only a new installation can find the folder foreign.
+            // An update keeps access to its own files; only a new installation cannot read them.
             boolean there = freshInstall() && documents != null && new File(documents, ROOT_NAME).isDirectory();
             prefs.edit().putBoolean(INHERITED, there).apply();
             return there;
@@ -430,7 +404,7 @@ public class PremovedNativePlugin extends Plugin {
         return prefs.getBoolean(INHERITED, false);
     }
 
-    /** Installed, not updated: an update keeps the install time of the first installation. */
+    /** An update keeps the first installation's install time. */
     private boolean freshInstall() {
         try {
             PackageInfo info = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);
@@ -440,7 +414,7 @@ public class PremovedNativePlugin extends Plugin {
         }
     }
 
-    /** A question in the system's own dialog, for the moments before the page can ask (ok: the first button). */
+    /** A system dialog, for questions asked before the page has loaded. */
     @PluginMethod
     public void confirm(PluginCall call) {
         String title = call.getString("title", "");
@@ -469,7 +443,7 @@ public class PremovedNativePlugin extends Plugin {
         call.resolve(result);
     }
 
-    /** Small values kept for the next start, written at once (the WebView writes localStorage seconds later). */
+    /** Written at once; the WebView writes localStorage seconds later. */
     @PluginMethod
     public void keepSet(PluginCall call) {
         String key = call.getString("key", "");
@@ -502,7 +476,6 @@ public class PremovedNativePlugin extends Plugin {
         call.resolve(folderStateOf(treeUri()));
     }
 
-    /** The system's folder picker, opened on Documents; the choice is kept across restarts. */
     @PluginMethod
     public void folderPick(PluginCall call) {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
@@ -553,26 +526,14 @@ public class PremovedNativePlugin extends Plugin {
         call.resolve(state);
     }
 
-    // ---------------------------------------------------------------- files in the folder
-    //
-    // Two kinds of folder, the same answers. The default one (Documents, when no folder was picked) is
-    // reached with plain files. A picked one is reached through the documents API, asking for the name,
-    // kind, size and date of all the children of a folder in one query. (DocumentFile asked for each of
-    // them separately: one query per file and per field, and a path walked from the top each time,
-    // which made reading the folder take seconds.)
+    // A picked folder is read with one documents query per folder; DocumentFile took seconds.
 
-    /** The folder the user picked, while Android still lets the app use it. */
     private Uri pickedTree() {
         Uri tree = treeUri();
         return tree != null && granted(tree) ? tree : null;
     }
 
-    /**
-     * Documents on the device's own storage, where PremovedPrep/ is made at the first start without asking:
-     * from Android 11 an app may keep its own files in Documents with no permission. It sees the files it
-     * wrote there, not ones another app or a computer put there; for those the user picks a folder.
-     * Before Android 11 there is no default, and the folder is picked.
-     */
+    /** Documents, usable without permission from Android 11; other apps' files need a pick. */
     private static File defaultFolder() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             return null;
@@ -593,7 +554,6 @@ public class PremovedNativePlugin extends Plugin {
                 || SEND_GO.matcher(command).matches() || SEND_POSITION.matcher(command).matches();
     }
 
-    /** A plain file name in the cache folder: no "/", and never "." or "..", which name folders. */
     private static boolean cacheName(String name) {
         return name != null && !name.isEmpty() && !name.contains("/") && !name.equals(".") && !name.equals("..");
     }
@@ -611,7 +571,7 @@ public class PremovedNativePlugin extends Plugin {
         }
     }
 
-    /** Names between "/", never "." or "..": a path cannot leave the folder. */
+    /** No "." or "..": a path cannot leave the folder. */
     private static List<String> segments(String path) {
         List<String> names = new ArrayList<>();
         if (path == null) {
@@ -669,7 +629,6 @@ public class PremovedNativePlugin extends Plugin {
         return new String(bytes.toByteArray(), StandardCharsets.UTF_8);
     }
 
-    /** One child of a folder in the picked tree, as the documents API describes it. */
     private static final class Child {
         final String id;
         final String name;
@@ -694,9 +653,7 @@ public class PremovedNativePlugin extends Plugin {
         DocumentsContract.Document.COLUMN_LAST_MODIFIED,
     };
 
-    // Folder path → its document id in the picked tree, so a path is not walked from the top each time.
-    // Cleared when another folder is picked, and when an id turns out to be gone (the folder was changed
-    // outside the app): the call is then tried once more from the top.
+    // Path → document id; cleared on a new pick or a stale id, then retried once from the top.
     private final Map<String, String> folderIds = new ConcurrentHashMap<>();
     private volatile String folderIdsTree = null;
 
@@ -739,7 +696,6 @@ public class PremovedNativePlugin extends Plugin {
         return null;
     }
 
-    /** The document id of a folder in the picked tree; null when it is not there (and was not made). */
     private String folderId(Uri tree, String path, boolean create) throws FileNotFoundException {
         String treeKey = tree.toString();
         if (!treeKey.equals(folderIdsTree)) {
@@ -803,10 +759,7 @@ public class PremovedNativePlugin extends Plugin {
         return id;
     }
 
-    /**
-     * On the device's own storage (and a memory card) a document's id is its path, as in
-     * "primary:Documents/PremovedPrep/Library/x.pgn": a file is reached in one query instead of a walk.
-     */
+    /** On device storage a document id is its path: a file is found in one query. */
     private static boolean pathIds(Uri tree) {
         return EXTERNAL_STORAGE.equals(tree.getAuthority());
     }
@@ -820,7 +773,6 @@ public class PremovedNativePlugin extends Plugin {
         return root.endsWith(":") || root.endsWith("/") ? root + at : root + "/" + at;
     }
 
-    /** One document of the picked tree, by id; null when it is not there. */
     private Child document(Uri tree, String id) {
         Uri uri = DocumentsContract.buildDocumentUriUsingTree(tree, id);
         Cursor cursor;
@@ -846,7 +798,6 @@ public class PremovedNativePlugin extends Plugin {
         }
     }
 
-    /** A file named name in the folder at parentPath (whose id is parentId); null when it is not there. */
     private Child childAt(Uri tree, String parentId, String parentPath, String name) throws FileNotFoundException {
         if (pathIds(tree)) {
             return document(tree, idOf(tree, parentPath.isEmpty() ? name : parentPath + "/" + name));
@@ -854,7 +805,6 @@ public class PremovedNativePlugin extends Plugin {
         return child(tree, parentId, name);
     }
 
-    /** A file or folder of the picked tree; null when it is not there. */
     private Child entry(Uri tree, String path) throws FileNotFoundException {
         if (pathIds(tree)) {
             return document(tree, idOf(tree, path));
@@ -867,7 +817,6 @@ public class PremovedNativePlugin extends Plugin {
         return parent == null ? null : child(tree, parent, nameOf(at));
     }
 
-    /** After a rename or a removal: the folder ids kept for that path, and below it, are dropped. */
     private void forget(String path) {
         String at = clean(path);
         for (String key : new ArrayList<>(folderIds.keySet())) {
@@ -881,7 +830,6 @@ public class PremovedNativePlugin extends Plugin {
         void run(File base, Uri tree) throws IOException;
     }
 
-    /** Runs a file call on whichever folder is in use, answering every failure as the page expects. */
     private void inFolder(PluginCall call, FolderTask task) {
         Uri tree = pickedTree();
         File base = tree == null ? defaultFolder() : null;
@@ -997,10 +945,7 @@ public class PremovedNativePlugin extends Plugin {
         });
     }
 
-    /**
-     * Written to a hidden temporary file beside it, then put in its place, as the desktop writes: an
-     * interrupted write leaves the old version (or, at worst, the new one under the temporary name).
-     */
+    /** Temporary file, then rename: an interrupted write leaves the old version. */
     @PluginMethod
     public void fsWrite(PluginCall call) {
         inFolder(call, (base, tree) -> {
@@ -1014,7 +959,6 @@ public class PremovedNativePlugin extends Plugin {
         });
     }
 
-    /** In the default folder a rename replaces the old file in one step. */
     private void writeFile(PluginCall call, File base, String path, String text) throws IOException {
         File target = fileAt(base, path);
         File directory = target.getParentFile();
@@ -1038,7 +982,7 @@ public class PremovedNativePlugin extends Plugin {
         call.resolve();
     }
 
-    /** In a picked folder the documents API cannot rename over a file: the old one is removed first. */
+    /** The documents API cannot rename over a file: the old one is removed first. */
     private void writeDocument(PluginCall call, Uri tree, String path, String text) throws IOException {
         ContentResolver resolver = getContext().getContentResolver();
         String at = clean(path);
@@ -1163,9 +1107,6 @@ public class PremovedNativePlugin extends Plugin {
         });
     }
 
-    // ---------------------------------------------------------------- saving a file
-
-    /** The system's save dialog, on PremovedPrep/ when the folder is chosen, else on Documents. */
     @PluginMethod
     public void saveFile(PluginCall call) {
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
@@ -1221,10 +1162,7 @@ public class PremovedNativePlugin extends Plugin {
         call.resolve(answer);
     }
 
-    /**
-     * The system's save dialog for a file too large to pass in one call (a database export): the page then
-     * sends it in pieces (exportWrite) and ends with exportEnd, which removes the file if it was not finished.
-     */
+    /** Sent in pieces through exportWrite; exportEnd removes an unfinished file. */
     @PluginMethod
     public void exportBegin(PluginCall call) {
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
@@ -1266,7 +1204,6 @@ public class PremovedNativePlugin extends Plugin {
         }
     }
 
-    /** The name the user gave the file, as the system shows it. */
     private String nameOf(Uri target) {
         try (Cursor cursor = getContext().getContentResolver().query(
             target, new String[] { DocumentsContract.Document.COLUMN_DISPLAY_NAME }, null, null, null
@@ -1319,12 +1256,7 @@ public class PremovedNativePlugin extends Plugin {
         call.resolve();
     }
 
-    // ---------------------------------------------------------------- downloads
-
-    /**
-     * A file from the server into the app's cache (the offline player list): native code, as the page's
-     * API requests, so no CORS; the page then reads it from its own origin (Capacitor.convertFileSrc).
-     */
+    /** Through native code, so no CORS; the page reads it via Capacitor.convertFileSrc. */
     @PluginMethod
     public void download(PluginCall call) {
         String address = call.getString("url", "");
@@ -1379,7 +1311,6 @@ public class PremovedNativePlugin extends Plugin {
         }
     }
 
-    /** A file download() kept, once the page has read it. */
     @PluginMethod
     public void downloadRemove(PluginCall call) {
         String name = call.getString("name", "");

@@ -1,11 +1,4 @@
-// Android counterpart of PremovedPrep-App/shell/local/players.js: the FIDE player list kept for working
-// offline. Search opponent reads it when the server cannot be reached. The page asks for a newer one
-// with every version check (update.service.ts); the app keeps the last one it has otherwise.
-//
-// The server's file is downloaded by the plugin (native code, as the API requests: no CORS), built into
-// a database of its own by the desktop's builder in db/index.worker.ts, and read by the desktop's
-// queries in db/databases.worker.ts. The list in use is named in the settings; a newer one is built
-// beside it and replaces it only once whole.
+// Android counterpart of shell/local/players.js: the FIDE list kept for working offline.
 
 import { coded } from './store.js';
 
@@ -14,7 +7,6 @@ const NO_LIST =
 	'are online.';
 const DOWNLOADING = 'The FIDE player list is still downloading. Search opponent will work offline when it finishes.';
 
-// The download, in the app's cache until it is read.
 const DOWNLOAD = 'players.gz';
 
 export class Players {
@@ -41,7 +33,6 @@ export class Players {
 		return { version: kept.version, players: kept.players, builtAt: kept.builtAt, updating: this.updating !== null };
 	}
 
-	/** Starts fetching the server's list when it is newer than the one kept; returns at once. */
 	update({ version, url, format } = {}) {
 		if (typeof version !== 'string' || typeof url !== 'string' || !/^https:\/\//.test(url)) {
 			return this.status();
@@ -108,10 +99,7 @@ export class Players {
 	}
 }
 
-/**
- * One job in a worker of its own (db/index.worker.ts), started for it and ended after: building the player
- * list, an export. onProgress gets each { stage, done, total } it reports.
- */
+/** One job (player list build, export) in a worker of its own, ended after. */
 export function runWorker(createWorker, message, onProgress = null) {
 	const worker = createWorker();
 	return new Promise((resolve, reject) => {

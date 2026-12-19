@@ -1,5 +1,3 @@
-// node:readline for the bundled desktop modules: createInterface over a stream of bytes, as the
-// player list's builder reads the server's file line by line (player-list-worker.js).
 
 export function createInterface({ input }) {
 	return {

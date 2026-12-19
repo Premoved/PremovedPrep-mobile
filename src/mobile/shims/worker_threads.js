@@ -1,16 +1,5 @@
-// node:worker_threads for the bundled desktop modules, on Android.
-//
-// parentPort: the desktop's indexer (index-worker.js) is run here as a library, called by
-// db/index.worker.ts, and talks to its parent through parentPort. Its messages (progress, log) go to
-// the sink that worker sets. (At import the indexer also sees a parent and starts a run without
-// data; that run fails at once and its message goes nowhere, as no sink is set yet.)
-//
-// Worker: the indexer's replay workers run as Web Workers started from this worker, from
-// replay-worker.js, which tools/prepare.mjs bundles from the desktop's. Their workerData travels in
-// the address, as a module there reads it as soon as it loads. Count workers are not started on
-// Android (INDEX_COUNTERS is 0 in shims/process-global.js).
+// The indexer runs here as a library; its Workers are Web Workers.
 
-// On globalThis: the indexer's bundle has its own copy of this module (see shims/fs.js).
 const shared = (globalThis.__premovedParent ??= { sink: null });
 
 export function setParentSink(handler) {

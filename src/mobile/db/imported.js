@@ -1,6 +1,4 @@
-// The checks of the desktop's opened() (database.js) on an imported export: the same tables, versions
-// and completeness, the same messages. DatabaseSync and isPrepared are passed in, so the checks run on
-// SQLite WebAssembly in the worker and on node:sqlite in the tests.
+// The desktop's opened() checks (database.js) on an imported export, with the same messages.
 
 import { DEFAULT_MAX_PLY, EXPORT_FORMAT, INDEX_VERSION, LAYOUT } from '../core/database-constants.js';
 
@@ -55,7 +53,6 @@ export function checkImported(DatabaseSync, isPrepared, file, size) {
 		}
 		const games = db.prepare('SELECT COUNT(*) AS n FROM game').get().n;
 		const topId = db.prepare('SELECT MAX(id) AS top FROM game').get().top ?? 0;
-		// Exported from a database that kept its positions in its own file: they come with it.
 		const combined = tableIn('bucket') && tableIn('pos_00');
 		const positions = combined ? db.prepare('SELECT COALESCE(SUM(positions), 0) AS n FROM bucket').get().n : 0;
 		const upTo = combined ? (metaIn('gamesUpTo') ?? topId) : 0;
@@ -63,7 +60,6 @@ export function checkImported(DatabaseSync, isPrepared, file, size) {
 			try {
 				db.prepare(`INSERT OR REPLACE INTO meta (key, value) VALUES ('gamesUpTo', ?)`).run(upTo);
 			} catch {
-				// Opened read only (the Android app): upTo is kept in the settings entry all the same.
 			}
 		}
 		const maxPly = Number(metaIn('maxPly') ?? DEFAULT_MAX_PLY);

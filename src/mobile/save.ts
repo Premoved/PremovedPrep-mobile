@@ -1,6 +1,5 @@
 import { Native } from './native';
 
-// The system's save dialog, opened on Documents (or the app's folder once picked).
 export async function saveFile(blob: Blob, filename: string): Promise<boolean> {
 	const base64 = await toBase64(blob);
 	const { saved } = await Native.saveFile({

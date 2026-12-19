@@ -1,21 +1,15 @@
-// Android counterpart of PremovedPrep-App/shell/local/engine.js: the same cards, sessions and command
-// allow-list. The processes are started by the plugin (native/android), from the binaries shipped in the
-// APK (Stockfish); on Android an engine picked by the user cannot be run, so there is only this one.
+// Android counterpart of shell/local/engine.js; the plugin runs the engines shipped in the APK.
 
 import { MOBILE_VERSION } from './version';
 
-// Stockfish reads its network at the start: on a slow tablet that takes a while.
+// Stockfish reads its network at the start, which is slow on a tablet.
 const PROBE_TIMEOUT_MS = 20_000;
 
-// A closed engine is kept running, idle, so the next start on the Analysis Board answers at once: starting
-// one means reading its network, which takes seconds on a tablet. One per engine; while idle it keeps the
-// smallest hash.
+// A closed engine stays idle with the smallest hash, so the next board starts at once.
 const PARKED_HASH_MB = 16;
 const PARK_READY_MS = 3_000;
-// After the app has started, the first engine is started in the background, once the page has settled.
 const WARM_AFTER_MS = 4_000;
 
-// Shown until the engine has answered uci with its own name.
 const NAMES = { stockfish: 'Stockfish' };
 
 const OPTION = /^option name (.+?) type (\w+)(?: .*?)?(?: max (-?\d+))?\s*$/;
@@ -26,9 +20,7 @@ export class Engines {
 		this.native = native;
 		this.emit = emit;
 		this.sessions = new Map();
-		// Sessions opened to read an engine's options (probe): their lines go there, not to the page.
 		this.probes = new Map();
-		// Idle engines kept running, by engine (bundledId): { sessionId, ready }. Their lines go nowhere.
 		this.parked = new Map();
 		this.idleLines = new Map();
 		this.cpus = null;
@@ -71,9 +63,7 @@ export class Engines {
 		}));
 	}
 
-	// The bundled engines, read once per version of the app (an update may bring new versions of them), and
-	// not at every start: each read starts the engine. Each keeps its id across starts, so the default chosen
-	// on the Engines tab stays chosen.
+	// Read once per app version (each read starts the engine); ids stay, so the default does too.
 	async adoptBundled() {
 		const info = await this.native.info();
 		this.cpus = info.cpus;
@@ -88,7 +78,7 @@ export class Engines {
 			return adopted[0] ?? null;
 		}
 		const engines = [];
-		// One after another: two engines starting at once on a phone slow each other's answer.
+		// One at a time: two engines starting together slow each other on a phone.
 		let complete = true;
 		for (const bundledId of shipped) {
 			const before = known.find((engine) => engine.bundled === true && (engine.bundledId ?? 'stockfish') === bundledId);
@@ -98,8 +88,7 @@ export class Engines {
 			} catch (error) {
 				console.error(`The bundled engine ${bundledId} did not start`, error);
 				complete = false;
-				// Slow to answer this once (the app starting, a busy device): one read before stays listed; an
-				// engine never read is listed by its name, and read again at the next start.
+				// A slow answer keeps the previous reading; an engine never read is listed by name.
 				engines.push(before ?? { id: this.settings.takeEngineId(), name: NAMES[bundledId] ?? bundledId, bundled: true, bundledId });
 				continue;
 			}
@@ -111,13 +100,11 @@ export class Engines {
 				...probed,
 			});
 		}
-		// Read again at the next start if one of them did not answer.
 		this.settings.update({ engines, enginesReadFor: complete ? readFor : null });
 		this.warmSoon(shipped[0]);
 		return engines[0] ?? null;
 	}
 
-	// The first engine started in the background, once, so the Analysis Board's first start is quick.
 	warmSoon(bundledId) {
 		if (!bundledId) {
 			return;
@@ -133,8 +120,6 @@ export class Engines {
 		}, WARM_AFTER_MS);
 	}
 
-	// An engine set aside, idle: whatever it was doing is stopped, its hash made small, and it is ready once
-	// it answers isready.
 	park(sessionId, bundledId) {
 		if (this.parked.has(bundledId)) {
 			void this.native.engineClose({ sessionId }).catch(() => undefined);
@@ -157,7 +142,6 @@ export class Engines {
 		}
 	}
 
-	// The idle engine, if one is kept and still answers: it becomes the page's session.
 	async takeParked(bundledId) {
 		const parked = this.parked.get(bundledId);
 		if (!parked) {
@@ -197,8 +181,7 @@ export class Engines {
 			return;
 		}
 		this.sessions.delete(sessionId);
-		// Kept running, idle, for the next start; a second one of the same engine is ended (the plugin sends
-		// quit, so the engine frees its hash table, then ends the process).
+		// One idle copy per engine; a second is ended (quit first, so it frees its hash).
 		if (!this.parked.has(session.bundledId)) {
 			this.park(sessionId, session.bundledId);
 			return;
@@ -287,7 +270,7 @@ function read(found, line) {
 	}
 }
 
-// Allow-listed, as on the desktop: setoption's Debug Log File/EvalFile/SyzygyPath can read or write arbitrary paths.
+// Allow-listed: setoption Debug Log File, EvalFile and SyzygyPath can touch any path.
 const SEND_SIMPLE = new Set(['uci', 'isready', 'ucinewgame', 'stop', 'quit', 'ponderhit']);
 const SEND_OPTION =
 	/^setoption name (Threads|Hash|MultiPV|UCI_ShowWDL|UCI_Chess960|Ponder) value (\d{1,7}|true|false)$/;

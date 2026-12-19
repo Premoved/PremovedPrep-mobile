@@ -1,15 +1,4 @@
-// A small SQLite VFS over ordinary files in the app's private storage (OPFS), for the local databases.
-// Unlike "opfs-sahpool" it keeps each database as a file of its own name, so one can be copied in or
-// out as a stream (databases.worker.ts imports a file itself); unlike "opfs" it needs no
-// SharedArrayBuffer, which Android's WebView does not offer.
-//
-// SQLite's calls are synchronous; OPFS hands out its synchronous access handles asynchronously.
-// So a file is opened with acquire() before SQLite opens it, and the VFS only looks it up: read only
-// for the queries (databases.worker.ts), writable for indexing (index.worker.ts), which also acquires
-// the database's journal. Files SQLite makes for itself (temporary, no name) take a file from the
-// pool given with useTemporaryFiles(), or are kept in memory when there is none left.
-//
-// No locks: each file is written by one worker at a time, which databases.js sees to.
+// SQLite VFS over plain OPFS files, one file per database (unlike opfs-sahpool).
 
 export function installReadOnlyVfs(sqlite3, name = 'premovedprep-ro') {
 	const { capi, wasm } = sqlite3;
@@ -114,7 +103,7 @@ export function installReadOnlyVfs(sqlite3, name = 'premovedprep-ro') {
 				const written = entry.file.write(wasm.heap8u().subarray(pSource, pSource + n), { at: Number(offset) });
 				return written === n ? 0 : capi.SQLITE_FULL;
 			} catch (error) {
-				// Most often the storage is full.
+				// Most often: storage full.
 				console.error('[sqlite vfs] write failed', error);
 				return capi.SQLITE_FULL;
 			}
@@ -135,7 +124,7 @@ export function installReadOnlyVfs(sqlite3, name = 'premovedprep-ro') {
 			wasm.poke(pOut, BigInt(Math.round(2440587.5 * 86400000 + Date.now())), 'i64');
 			return 0;
 		},
-		// A journal SQLite is done with: emptied (OPFS removes files only asynchronously).
+		// Emptied, not removed: OPFS removes files only asynchronously.
 		xDelete(_pVfs, zName) {
 			const known = handles.get(wasm.cstrToJs(zName));
 			if (known?.writable) {
@@ -180,7 +169,6 @@ export function installReadOnlyVfs(sqlite3, name = 'premovedprep-ro') {
 		},
 	};
 
-	// Randomness and sleep as the default VFS does them.
 	const fallback = capi.sqlite3_vfs_find(null);
 	if (fallback) {
 		const base = new capi.sqlite3_vfs(fallback);
@@ -208,7 +196,7 @@ export function installReadOnlyVfs(sqlite3, name = 'premovedprep-ro') {
 
 	return {
 		name,
-		// The file must stay acquired while SQLite has it open (OPFS allows one handle per file).
+		// Held while SQLite has the file open: OPFS allows one handle per file.
 		acquire(fileName, handle, { writable = false } = {}) {
 			handles.set(fileName, { file: handle, writable });
 		},
@@ -220,11 +208,9 @@ export function installReadOnlyVfs(sqlite3, name = 'premovedprep-ro') {
 		handle(fileName) {
 			return handles.get(fileName)?.file ?? null;
 		},
-		// Files for SQLite's temporary data (sorting, CREATE INDEX on a large table), in place of memory.
 		useTemporaryFiles(files) {
 			pool = [...files];
 		},
-		// The temporary files not in use, for closing after a run.
 		takeTemporaryFiles() {
 			const free = pool;
 			pool = [];
@@ -233,7 +219,7 @@ export function installReadOnlyVfs(sqlite3, name = 'premovedprep-ro') {
 	};
 }
 
-// A temporary file SQLite asked for when no pooled one is left: kept in memory.
+// No pooled file left: kept in memory.
 class MemoryFile {
 	constructor() {
 		this.bytes = new Uint8Array(0);

@@ -1,16 +1,8 @@
-// node:fs for the bundled desktop modules, on Android.
-//
-// The queries read everything from the database itself: a PGN beside it (games indexed before their
-// text was kept inside) is missing, as a deleted file would be on the desktop.
-//
-// The indexer reads the PGNs it is given (createReadStream). db/index.worker.ts copies each one into
-// the app's storage and registers it here under the path the indexer is given, before a run. rmSync
-// (an index started again from nothing) is passed to the same worker, which empties the file.
+// node:fs for the bundled modules: only the calls the indexer and the queries make, over OPFS.
 
 import { Buffer } from 'buffer';
 
-// Kept on globalThis: the indexer's bundle (core/index-worker.js) has its own copy of this module, and
-// db/index.worker.ts registers through another; both must see the same files.
+// On globalThis: the indexer's bundle has its own copy of this module.
 const shared = (globalThis.__premovedFs ??= { files: new Map(), remover: null });
 const files = shared.files;
 
@@ -62,7 +54,7 @@ export function rmSync(file) {
 	shared.remover?.(file);
 }
 
-// Room is checked on the page before a run (the plugin's freeSpace): here it is unknown, so "enough".
+// Room is checked on the page before a run (freeSpace); here it is unknown.
 export function statfsSync() {
 	return { bavail: Number.MAX_SAFE_INTEGER, bsize: 1 };
 }

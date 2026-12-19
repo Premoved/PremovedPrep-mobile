@@ -1,13 +1,6 @@
 /// <reference lib="webworker" />
 
-// The indexing worker: the desktop's indexer (index-worker.js, bundled into core/) run unchanged on
-// files in the app's private storage (OPFS, folder premovedprep-databases), through the writable side
-// of opfs-readonly-vfs.js. One run per worker: databases.js starts one for each run and ends it for
-// Stop, and the next run carries on from what was committed, as on the desktop.
-//
-// A PGN is first copied into the app's storage (folder premovedprep-pgn): the file the user picked may
-// not be readable again later, and an index cut short is resumed from its copy. Once every game of a
-// database is in, its copies are removed: the games' texts are kept in the database itself.
+// The desktop's indexer (core/index-worker.js) run unchanged on files in OPFS.
 
 import sqlite3InitModule from '@sqlite.org/sqlite-wasm';
 
@@ -23,18 +16,15 @@ type Any = any;
 const FOLDER = 'premovedprep-databases';
 const PGN_FOLDER = 'premovedprep-pgn';
 const TEMP_FOLDER = 'premovedprep-tmp';
-// SQLite's own temporary files (sorting for an index): a few, reused.
 const TEMP_FILES = 4;
-// A progress message at most this often while a PGN is copied in.
 const PROGRESS_BYTES = 16 * 1024 * 1024;
 
-// The indexer gives its game facts to count workers in a SharedArrayBuffer; Android has none, and
-// counts on this thread (shims/process-global.js), where a plain buffer does the same.
+// No SharedArrayBuffer on Android: counting runs on this thread (shims/process-global.js).
 if (typeof SharedArrayBuffer === 'undefined') {
 	(globalThis as Any).SharedArrayBuffer = ArrayBuffer;
 }
 
-// Shared with the shims inside the indexer's bundle (shims/fs.js, shims/worker_threads.js).
+// Shared with the shims inside the indexer's bundle (fs.js, worker_threads.js).
 const fsShared: { files: Map<string, File>; remover: ((file: string) => void) | null } = ((globalThis as Any).__premovedFs ??=
 	{ files: new Map(), remover: null });
 const parentShared: { sink: ((message: Any) => void) | null } = ((globalThis as Any).__premovedParent ??= {
@@ -69,7 +59,6 @@ function coded(code: string, message: string): Error {
 
 const acquired: FileSystemSyncAccessHandle[] = [];
 
-// The database and its journal, writable: SQLite opens them by these names.
 async function acquireWritable(name: string): Promise<void> {
 	const folder = await directory(FOLDER);
 	for (const file of [name, `${name}-journal`]) {
@@ -81,7 +70,6 @@ async function acquireWritable(name: string): Promise<void> {
 
 async function acquireReadOnly(name: string): Promise<void> {
 	const folder = await directory(FOLDER);
-	// Read only, shared with the query worker where the WebView allows it (see databases.worker.ts).
 	const handle: FileSystemSyncAccessHandle = await ((await folder.getFileHandle(baseName(name))) as Any).createSyncAccessHandle({
 		mode: 'read-only',
 	});
@@ -101,7 +89,6 @@ async function useTemporaryFiles(): Promise<void> {
 	vfs.useTemporaryFiles(files);
 }
 
-// The picked PGN, copied into the app's storage under the path the indexer is given.
 async function copyIn(path: string, source: File, progress: (done: number, total: number) => void): Promise<void> {
 	const folder = await directory(PGN_FOLDER);
 	const handle = await folder.getFileHandle(baseName(path), { create: true });
@@ -136,7 +123,6 @@ async function copyIn(path: string, source: File, progress: (done: number, total
 	progress(written, source.size);
 }
 
-// Each PGN the run reads, from its copy.
 async function register(sources: { path: string; bytes: number }[]): Promise<void> {
 	const folder = await directory(PGN_FOLDER);
 	for (const source of sources) {
@@ -144,7 +130,7 @@ async function register(sources: { path: string; bytes: number }[]): Promise<voi
 			const file = await (await folder.getFileHandle(baseName(source.path))).getFile();
 			fsShared.files.set(source.path, file);
 		} catch {
-			// Not here: the indexer only reads files not yet done, and says which one is missing.
+			// Missing: the indexer reads only files not yet done and names the missing one.
 		}
 	}
 }
@@ -156,11 +142,9 @@ async function removePgns(paths: string[]): Promise<void> {
 	}
 }
 
-// The files a database was already built from, as its own source table lists them. A database imported
-// from a desktop export knows its PGNs by their paths on that computer, which the app has no entry for:
-// they are kept first, in their order (all read, so none is read again), and the new ones follow.
+// An imported database knows its PGNs by name only (no copies here).
 function knownSources(index: string): { path: string; bytes: number }[] {
-	// Writable: a run cut short left its journal, and opening the file is what rolls it back.
+	// Writable: opening the file rolls back the journal of a run cut short.
 	const db = new DatabaseSync(index);
 	try {
 		const listed = db.prepare(`SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = 'source'`).get();
@@ -184,7 +168,6 @@ async function indexGames(message: Any, post: (data: Any) => void): Promise<unkn
 	}
 	await register(sources);
 	await useTemporaryFiles();
-	// Started again from nothing: the indexer removes the old file first.
 	fsShared.remover = (file: string) => {
 		const handle = vfs.handle(file);
 		if (handle) {
@@ -192,10 +175,9 @@ async function indexGames(message: Any, post: (data: Any) => void): Promise<unkn
 			handle.flush();
 		}
 	};
-	// The indexer reports after its first 2000 games: until then the row shows the run has started.
+	// The indexer reports only after 2000 games; until then the row shows the run has started.
 	post({ type: 'progress', stage: 'reading', done: 0, total: 1 });
 	const result: Any = await indexer.build({ mode: 'games', sources, index, restart });
-	// Every game is in the database now, with its text: the copies are not needed any more.
 	await removePgns(sources.map((source) => source.path).filter((path) => path.startsWith('/pgn/')));
 	return { ...result, sources };
 }
@@ -218,12 +200,10 @@ async function indexPositions(message: Any, post: (data: Any) => void): Promise<
 	return indexer.build({ mode: 'positions', index, games, maxPly, restart });
 }
 
-// A copy of a search database, made into an export as the desktop's seal() does: one file, marked as an
-// export, its PGNs known by their names only. The page then saves it where the user chose.
+// A copy sealed as an export, as the desktop's seal() does.
 async function exportDatabase(message: Any, post: (data: Any) => void): Promise<unknown> {
 	const { index, part, maxPly, names = {} } = message;
 	const folder = await directory(FOLDER);
-	// Read only, beside the queries where the WebView allows it (see databases.worker.ts).
 	const source: FileSystemSyncAccessHandle = await ((await folder.getFileHandle(baseName(index))) as Any).createSyncAccessHandle({
 		mode: 'read-only',
 	});
@@ -273,8 +253,7 @@ async function exportDatabase(message: Any, post: (data: Any) => void): Promise<
 	return { bytes: target.getSize() };
 }
 
-// The offline FIDE player list, built by the desktop's own builder (player-list-worker.js) from the
-// file the page downloaded (url: its address inside the app), into a database of its own.
+// The FIDE list, built by the desktop's player-list-worker.js from the downloaded file.
 async function buildPlayers(message: Any): Promise<unknown> {
 	const { url, file, version, format } = message;
 	if (format !== playerList.FORMAT) {
@@ -305,7 +284,6 @@ function closeAll(): void {
 self.onmessage = async ({ data }: MessageEvent) => {
 	const { seq } = data;
 	const post = (message: Any) => self.postMessage({ ...message, seq });
-	// The indexer's own messages: progress for the row, log lines for the console.
 	parentShared.sink = (message: Any) => {
 		if (message?.type === 'progress') {
 			post({ type: 'progress', stage: message.stage, done: message.done, total: message.total });
