@@ -83,7 +83,7 @@ export class Bridge {
 			'folder.write': ({ collectionId, pgn }) => this.store.write(collectionId, pgn),
 			'folder.synced': ({ collectionId, digest }) => this.store.markSynced(collectionId, digest ?? null),
 			'folder.append': ({ collectionId, pgn, itemType }) => this.store.append(collectionId, pgn, { itemType }),
-			'folder.entryReplace': ({ id, pgn }) => this.store.replaceEntry(id, pgn),
+			'folder.entryReplace': ({ id, pgn, expected }) => this.store.replaceEntry(id, pgn, expected),
 			'folder.entryRemove': ({ id }) => this.store.removeEntry(id),
 			'folder.entriesRemove': ({ ids, expected }) => this.store.removeEntries(ids, expected ?? null),
 			'folder.entries': ({ collectionId }) => this.store.entries(collectionId),
