@@ -178,14 +178,8 @@ export const PATCHES = [
 	{
 		file: "src/app/features/home/home.component.html",
 		why: "Android: the welcome text and the four tiles share the first screen (mobile.css); the guide comes when scrolling.",
-		find: "<div class=\"home-page\">\n\t<header class=\"hero\">",
-		replace: "<div class=\"home-page\">\n\t<div class=\"first-screen\">\n\t<header class=\"hero\">",
-	},
-	{
-		file: "src/app/features/home/home.component.html",
-		why: "Android: see the first screen above.",
-		find: "\t</nav>\n\n\t<section class=\"guide\"",
-		replace: "\t</nav>\n\t</div>\n\n\t<section class=\"guide\"",
+		find: "<div class=\"home-top\">",
+		replace: "<div class=\"home-top first-screen\">",
 	},
 	{
 		file: "src/app/layout/main-layout/main-layout.component.html",
